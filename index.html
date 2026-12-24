@@ -129,7 +129,7 @@
     .stop-marker { width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 3px solid #0f172a; position: relative; cursor: pointer; }
     .stop-marker.selected { border-color: #f59e0b; transform: scale(1.25); }
     .stop-waiting { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); background: #ef4444; color: #fff; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 10px; }
-    .depot-marker { background: #f59e0b; color: #0f172a; font-size: 10px; font-weight: 800; padding: 3px 6px; border-radius: 4px; border: 2px solid #fff; white-space: nowrap; transform: translate(-50%, -50%); }
+    .depot-marker { background: #f59e0b; color: #fff; font-size: 10px; font-weight: 800; padding: 3px 6px; border-radius: 4px; border: 2px solid #fff; white-space: nowrap; transform: translate(-50%, -50%); text-shadow: 0 1px 2px rgba(0,0,0,0.65); }
     .bus-marker { padding: 2px 6px; border-radius: 4px; color: #fff; font-size: 10px; font-weight: 800; border: 1.5px solid #fff; white-space: nowrap; transform: translate(-50%, -50%); text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
     .bus-marker.deadhead { background: #475569 !important; border-style: dashed; }
 
@@ -541,6 +541,7 @@
           </div>`;
         }).join('');
       }
+      depots.forEach(d => { if (d.marker) d.marker.setIcon(getDepotIcon(d)); });
       renderRouteList();
     }
 
@@ -655,9 +656,8 @@
         Object.entries(depotsByOwner).forEach(([ownerId, dMap]) => {
           Object.values(dMap || {}).forEach(d => {
             if (!d || typeof d.lat !== 'number') return;
-            const dep = addDepot(d.lat, d.lng, d.name, true, d.id);
-            dep.ownerId = ownerId;
-            dep.ownerCompany = d.ownerCompany || mpPlayersCache[ownerId]?.company || '경쟁사';
+            const compName = d.ownerCompany || mpPlayersCache[ownerId]?.company || '경쟁사';
+            addDepot(d.lat, d.lng, d.name, true, d.id, ownerId, compName);
           });
         });
 
@@ -1137,18 +1137,21 @@
       const routesHtml = passingRoutes.length
         ? passingRoutes.map(r => {
             const spec = getSpec(r.regionKey, r.typeKey);
-            return `<span class="route-badge" style="background:${spec.color}" title="${REGIONS[r.regionKey].name} ${spec.name}">${escapeHtml(r.name)}</span>`;
+            const ownerLabel = r.ownerCompany || getOwnerLabel(r.ownerId);
+            const ownerColor = getPlayerColor(r.ownerId || mpClientId);
+            return `<span class="route-badge" style="background:${spec.color}; border:1.5px solid ${ownerColor};" title="${escapeHtml(ownerLabel)} · ${REGIONS[r.regionKey].name} ${spec.name}">${escapeHtml(r.name)}${mpRoomId ? ` <small style="opacity:0.85;">(${escapeHtml(ownerLabel.split(' · ')[0])})</small>` : ''}</span>`;
           }).join('')
         : `<span class="stop-popup-empty">경유 노선 없음</span>`;
 
+      const sharedLabel = mpRoomId ? '공용 정류장 · 경유 노선' : '경유 노선';
       const html = `
         <div class="stop-popup">
-          <div class="stop-popup-label">정류장 이름</div>
+          <div class="stop-popup-label">정류장 이름 ${mpRoomId ? '<span style="color:#4ade80;">(타 사 공용 가능)</span>' : ''}</div>
           <div class="stop-popup-edit">
             <input type="text" id="edit-stop-name-${stop.id}" value="${escapeHtml(stop.name)}" onkeydown="if(event.key==='Enter') saveStopName(${stop.id})" />
             <button onclick="saveStopName(${stop.id})">수정</button>
           </div>
-          <div class="stop-popup-label">경유 노선 (${passingRoutes.length})</div>
+          <div class="stop-popup-label">${sharedLabel} (${passingRoutes.length})</div>
           <div class="stop-popup-routes">${routesHtml}</div>
         </div>
       `;
@@ -1271,7 +1274,7 @@
       const newName = input.value.trim();
       if (!newName) return showToast('차고지 이름을 입력하세요.');
       depot.name = newName;
-      depot.marker.setIcon(L.divIcon({ className: '', html: `<div class="depot-marker">🏢 ${escapeHtml(depot.name)}</div>`, iconSize: [0, 0] }));
+      depot.marker.setIcon(getDepotIcon(depot));
       routes.forEach(r => {
         if (r.depotId === depotId) r.depotName = newName;
       });
@@ -1281,14 +1284,36 @@
       showToast(`차고지 이름이 '${newName}'(으)로 변경되었습니다.`);
     }
 
-    function addDepot(lat, lng, name, free = false, presetId = null) {
+    function getDepotColor(depot) {
+      if (!mpRoomId && (!depot.ownerId || depot.ownerId === mpClientId)) return '#f59e0b';
+      return getPlayerColor(depot.ownerId || mpClientId);
+    }
+
+    function getDepotIcon(depot) {
+      const bg = getDepotColor(depot);
+      const comp = depot.ownerCompany || (mpRoomId ? (mpPlayersCache[depot.ownerId]?.company || '') : '');
+      const title = comp ? `${comp} · ${depot.name}` : depot.name;
+      return L.divIcon({
+        className: '',
+        html: `<div class="depot-marker" style="background:${bg};" title="${escapeHtml(title)}">🏢 ${escapeHtml(depot.name)}</div>`,
+        iconSize: [0, 0]
+      });
+    }
+
+    function addDepot(lat, lng, name, free = false, presetId = null, ownerId = null, ownerCompany = null) {
       if (!free && !canAfford(DEPOT_COST)) return showToast('자금이 부족합니다.');
       if (!free) spendMoney(DEPOT_COST);
       const id = presetId ?? depotSeq++;
       depotSeq = Math.max(depotSeq, id + 1);
-      const depot = { id, name: name || `차고지 ${id}`, lat, lng };
-      const icon = L.divIcon({ className: '', html: `<div class="depot-marker">🏢 ${escapeHtml(depot.name)}</div>`, iconSize: [0, 0] });
-      depot.marker = L.marker([lat, lng], { icon, zIndexOffset: 400 }).addTo(map);
+      const depot = {
+        id,
+        name: name || `차고지 ${id}`,
+        lat,
+        lng,
+        ownerId: ownerId || mpClientId,
+        ownerCompany: ownerCompany || (ownerId && ownerId !== mpClientId ? (mpPlayersCache[ownerId]?.company || '경쟁사') : getCompanyName())
+      };
+      depot.marker = L.marker([lat, lng], { icon: getDepotIcon(depot), zIndexOffset: 400 }).addTo(map);
       depot.marker.on('click', ev => {
         L.DomEvent.stopPropagation(ev);
         openDepotPopup(depot);
