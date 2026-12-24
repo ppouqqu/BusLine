@@ -627,7 +627,7 @@
     }
 
     function flushPendingMultiplayerSnapshot() {
-      if (!mpPendingSnapshot || isRouting) return;
+      if (!mpPendingSnapshot || isRouting || (mode === 'route' && draftStopIds.length > 0)) return;
       const snap = mpPendingSnapshot;
       mpPendingSnapshot = null;
       rebuildFromCompetitiveSnapshot(snap);
@@ -635,7 +635,7 @@
 
     function rebuildFromCompetitiveSnapshot(roomVal) {
       if (!roomVal) return;
-      if (isRouting) {
+      if (isRouting || (mode === 'route' && draftStopIds.length > 0)) {
         mpPendingSnapshot = roomVal;
         return;
       }
@@ -1410,10 +1410,10 @@
     }
 
     async function appendDraftStop(stopId) {
-      const nextStop = stops.find(s => s.id === stopId);
+      const nextStop = stops.find(s => Number(s.id) === Number(stopId));
       if (!nextStop) return;
       const btn = document.getElementById('btn-create-route');
-      const prevStop = draftStopIds.length >= 1 ? stops.find(s => s.id === draftStopIds.at(-1)) : null;
+      const prevStop = draftStopIds.length >= 1 ? stops.find(s => Number(s.id) === Number(draftStopIds.at(-1))) : null;
 
       draftStopIds.push(stopId);
       document.getElementById(`stop-el-${stopId}`)?.classList.add('selected');
@@ -1501,9 +1501,16 @@
       spendMoney(spec.cost);
 
       const selId = document.getElementById('route-depot').value;
-      const firstStop = stops.find(s => s.id === draftStopIds[0]);
-      const depot = selId ? depots.find(d => d.id === Number(selId)) : depots.reduce((best, d) => !best || map.distance([d.lat,d.lng],[firstStop.lat,firstStop.lng]) < map.distance([best.lat,best.lng],[firstStop.lat,firstStop.lng]) ? d : best, null);
-      const deadheadCoords = depot ? await fetchRoadSegment(depot, firstStop) : null;
+      const firstStop = stops.find(s => Number(s.id) === Number(draftStopIds[0]));
+      if (!firstStop) return showToast('출발 정류장을 찾을 수 없습니다.');
+      const depot = selId ? depots.find(d => Number(d.id) === Number(selId)) : depots.reduce((best, d) => !best || map.distance([d.lat,d.lng],[firstStop.lat,firstStop.lng]) < map.distance([best.lat,best.lng],[firstStop.lat,firstStop.lng]) ? d : best, null);
+      isRouting = true;
+      let deadheadCoords = null;
+      try {
+        deadheadCoords = depot ? await fetchRoadSegment(depot, firstStop) : null;
+      } finally {
+        isRouting = false;
+      }
       const segmentCoords = draftSegments.map(c => c.slice());
 
       const route = buildRouteObject({
