@@ -459,6 +459,7 @@
     let mpIsApplyingRemote = false;
     let mpSyncTimer = null;
     let mpPlayersCache = {};
+    let mpPendingSnapshot = null;
 
     function getMpNickname() {
       const inp = document.getElementById('mp-nick-input');
@@ -594,8 +595,37 @@
       }, 250);
     }
 
+    function normalizeCoordsArray(raw) {
+      if (!raw) return [];
+      const arr = Array.isArray(raw) ? raw : Object.values(raw);
+      return arr
+        .map(pt => {
+          if (Array.isArray(pt) && pt.length >= 2) return [Number(pt[0]), Number(pt[1])];
+          if (pt && typeof pt.lat === 'number' && typeof pt.lng === 'number') return [pt.lat, pt.lng];
+          return null;
+        })
+        .filter(pt => pt && Number.isFinite(pt[0]) && Number.isFinite(pt[1]));
+    }
+
+    function normalizeSegments(rawSegs) {
+      if (!rawSegs) return [];
+      const arr = Array.isArray(rawSegs) ? rawSegs : Object.values(rawSegs);
+      return arr.map(normalizeCoordsArray).filter(seg => seg.length >= 2);
+    }
+
+    function flushPendingMultiplayerSnapshot() {
+      if (!mpPendingSnapshot || isRouting || (mode === 'route' && draftStopIds.length > 0)) return;
+      const snap = mpPendingSnapshot;
+      mpPendingSnapshot = null;
+      rebuildFromCompetitiveSnapshot(snap);
+    }
+
     function rebuildFromCompetitiveSnapshot(roomVal) {
       if (!roomVal) return;
+      if (isRouting || (mode === 'route' && draftStopIds.length > 0)) {
+        mpPendingSnapshot = roomVal;
+        return;
+      }
       mpIsApplyingRemote = true;
       const savedDraftIds = [...draftStopIds];
       const savedDraftSegments = draftSegments.map(s => s.slice());
@@ -627,8 +657,9 @@
               id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey,
               ownerId, ownerCompany: r.ownerCompany || mpPlayersCache[ownerId]?.company || '경쟁사',
               depotId: r.depotId ?? null, depotName: r.depotName || '즉시 출고',
-              deadheadCoords: r.deadheadCoords || null, stopIds: r.stopIds || [],
-              segmentCoords: r.segmentCoords || [], headwayMin: r.headwayMin || 15,
+              deadheadCoords: r.deadheadCoords ? normalizeCoordsArray(r.deadheadCoords) : null,
+              stopIds: Array.isArray(r.stopIds) ? r.stopIds : Object.values(r.stopIds || {}),
+              segmentCoords: normalizeSegments(r.segmentCoords), headwayMin: r.headwayMin || 15,
               autoDispatch: !!r.autoDispatch, dispatchTimer: 0, headwayTimer: 0,
               revenue: r.revenue || 0
             });
@@ -1034,7 +1065,7 @@
       };
       document.getElementById('status-banner').textContent = msg[m];
       map.getContainer().style.cursor = m === 'view' ? 'grab' : (m === 'route' ? 'pointer' : 'crosshair');
-      if (m !== 'route') clearDraft();
+      if (m !== 'route') { clearDraft(); flushPendingMultiplayerSnapshot(); }
       if (m === 'route' && isMobileDevice()) { toggleSheet(true); switchMobileTab('route'); }
       map.closePopup();
     }
@@ -1361,6 +1392,7 @@
       draftStopIds = []; draftSegments = [];
       if (draftLine) { map.removeLayer(draftLine); draftLine = null; }
       document.getElementById('draft-stops-text').textContent = '없음';
+      flushPendingMultiplayerSnapshot();
     }
 
     async function createRoute() {
