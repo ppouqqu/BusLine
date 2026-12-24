@@ -601,7 +601,7 @@
       const savedDraftSegments = draftSegments.map(s => s.slice());
       try {
         const prevById = new Map(routes.map(r => [r.ownerId + '_' + r.id, r]));
-        clearMapEntities();
+        clearMapEntities(true);
 
         const stopsObj = roomVal.stops || {};
         Object.values(stopsObj).forEach(s => {
@@ -1232,19 +1232,34 @@
       addDepot(37.5580, 126.9635, '서울역 차고지', true);
     }
 
-    function clearMapEntities() {
+    function clearMapEntities(keepDraft = false) {
       stops.forEach(s => map.removeLayer(s.marker));
       depots.forEach(d => map.removeLayer(d.marker));
       routes.forEach(r => { map.removeLayer(r.polyline); r.buses.forEach(b => map.removeLayer(b.marker)); });
       stops = []; depots = []; routes = [];
       stopSeq = 1; depotSeq = 1; routeSeq = 1;
-      clearDraft(); refreshDepotSelect(); renderRouteList(); updateUI();
+      if (!keepDraft) clearDraft();
+      refreshDepotSelect(); renderRouteList(); updateUI();
     }
 
     function redrawDraft() {
       if (draftLine) { map.removeLayer(draftLine); draftLine = null; }
-      const flat = draftSegments.flat();
-      if (flat.length >= 2) draftLine = L.polyline(flat, { color: '#f59e0b', weight: 4, dashArray: '8, 6' }).addTo(map);
+      let coords = draftSegments.flat().filter(pt => Array.isArray(pt) && pt.length === 2);
+      if (coords.length < 2 && draftStopIds.length >= 2) {
+        coords = draftStopIds
+          .map(id => stops.find(s => s.id === id))
+          .filter(Boolean)
+          .map(s => [s.lat, s.lng]);
+      }
+      if (coords.length >= 2) {
+        draftLine = L.polyline(coords, {
+          color: '#f59e0b',
+          weight: 5,
+          opacity: 0.95,
+          dashArray: '8, 6'
+        }).addTo(map);
+        if (draftLine.bringToFront) draftLine.bringToFront();
+      }
       document.getElementById('draft-stops-text').textContent = draftStopIds.length
         ? draftStopIds.map(id => stops.find(s => s.id === id)?.name || '').filter(Boolean).join(' → ')
         : '없음';
@@ -1276,21 +1291,32 @@
       const nextStop = stops.find(s => s.id === stopId);
       if (!nextStop) return;
       const btn = document.getElementById('btn-create-route');
-      if (draftStopIds.length >= 1) {
-        const prevStop = stops.find(s => s.id === draftStopIds.at(-1));
-        if (prevStop) {
-          isRouting = true; if (btn) { btn.disabled = true; btn.textContent = '도로 경로 탐색 중...'; }
-          try {
-            const seg = await fetchRoadSegment(prevStop, nextStop);
-            draftSegments.push(seg);
-          } finally {
-            isRouting = false; if (btn) { btn.disabled = false; btn.textContent = '노선 개통 및 1대 투입'; }
-          }
-        }
-      }
+      const prevStop = draftStopIds.length >= 1 ? stops.find(s => s.id === draftStopIds.at(-1)) : null;
+
       draftStopIds.push(stopId);
       document.getElementById(`stop-el-${stopId}`)?.classList.add('selected');
-      redrawDraft();
+
+      if (prevStop) {
+        const fallbackSeg = [[prevStop.lat, prevStop.lng], [nextStop.lat, nextStop.lng]];
+        const segIndex = draftSegments.length;
+        draftSegments.push(fallbackSeg);
+        redrawDraft();
+
+        isRouting = true;
+        if (btn) { btn.disabled = true; btn.textContent = '도로 경로 탐색 중...'; }
+        try {
+          const seg = await fetchRoadSegment(prevStop, nextStop);
+          if (Array.isArray(seg) && seg.length >= 2) {
+            draftSegments[segIndex] = seg;
+          }
+        } finally {
+          isRouting = false;
+          if (btn) { btn.disabled = false; btn.textContent = '노선 개통 및 1대 투입'; }
+          redrawDraft();
+        }
+      } else {
+        redrawDraft();
+      }
     }
 
     async function confirmRevisitStop(allowRevisit) {
