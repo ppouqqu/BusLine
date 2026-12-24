@@ -448,10 +448,11 @@
 
     const mpClientId = (() => {
       try {
-        let saved = localStorage.getItem('busline_client_id_v1');
+        // 같은 브라우저의 두 탭에서 테스트할 때도 서로 다른 회사 ID를 쓰도록 sessionStorage 사용
+        let saved = sessionStorage.getItem('busline_client_id_v2');
         if (!saved) {
-          saved = 'c_' + Math.random().toString(36).slice(2, 10);
-          localStorage.setItem('busline_client_id_v1', saved);
+          saved = 'c_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36).slice(-4);
+          sessionStorage.setItem('busline_client_id_v2', saved);
         }
         return saved;
       } catch (e) {
@@ -1079,13 +1080,20 @@
     const spendMoney = cost => { if (!unlimitedMoney) money -= cost; };
 
     async function fetchRoadSegment(a, b) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
       try {
-        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`);
+        const opts = controller ? { signal: controller.signal } : {};
+        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`, opts);
         if (r.ok) {
           const d = await r.json();
           if (d.routes?.[0]) return d.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
         }
-      } catch (_) {}
+      } catch (_) {
+        // 타임아웃 또는 네트워크 오류 시 직선 경로로 자동 폴백
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
       return [[a.lat, a.lng], [b.lat, b.lng]];
     }
 
