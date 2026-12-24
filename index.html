@@ -565,7 +565,7 @@
 
     function syncCompetitiveState() {
       if (!mpRoomRef || mpIsApplyingRemote) return;
-      if (isRouting || mode === 'route') return;
+      if (isRouting) return;
       clearTimeout(mpSyncTimer);
       mpSyncTimer = setTimeout(() => {
         if (!mpRoomRef || mpIsApplyingRemote) return;
@@ -615,7 +615,7 @@
     }
 
     function flushPendingMultiplayerSnapshot() {
-      if (!mpPendingSnapshot || isRouting || mode === 'route') return;
+      if (!mpPendingSnapshot || isRouting) return;
       const snap = mpPendingSnapshot;
       mpPendingSnapshot = null;
       rebuildFromCompetitiveSnapshot(snap);
@@ -623,7 +623,7 @@
 
     function rebuildFromCompetitiveSnapshot(roomVal) {
       if (!roomVal) return;
-      if (isRouting || mode === 'route') {
+      if (isRouting) {
         mpPendingSnapshot = roomVal;
         return;
       }
