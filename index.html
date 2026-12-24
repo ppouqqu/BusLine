@@ -578,6 +578,7 @@
         mpDepotsRef.child(mpClientId).set(myDepots).catch(() => {});
 
         const myRoutes = {};
+        const companyName = getCompanyName();
         routes.filter(r => (r.ownerId || mpClientId) === mpClientId).forEach(r => {
           myRoutes['r_' + r.id] = {
             id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey,
@@ -596,6 +597,8 @@
     function rebuildFromCompetitiveSnapshot(roomVal) {
       if (!roomVal) return;
       mpIsApplyingRemote = true;
+      const savedDraftIds = [...draftStopIds];
+      const savedDraftSegments = draftSegments.map(s => s.slice());
       try {
         const prevById = new Map(routes.map(r => [r.ownerId + '_' + r.id, r]));
         clearMapEntities();
@@ -642,6 +645,12 @@
         stopSeq = Math.max(stopSeq, ...stops.map(s => s.id + 1), 1);
         depotSeq = Math.max(depotSeq, ...depots.map(d => d.id + 1), 1);
         routeSeq = Math.max(routeSeq, ...routes.map(r => r.id + 1), 1);
+        if (mode === 'route' && savedDraftIds.length) {
+          draftStopIds = savedDraftIds.filter(id => stops.some(s => s.id === id));
+          draftSegments = savedDraftSegments;
+          draftStopIds.forEach(id => document.getElementById(`stop-el-${id}`)?.classList.add('selected'));
+          redrawDraft();
+        }
         renderRouteList();
         updateUI();
       } finally {
@@ -721,7 +730,52 @@
       }
     }
 
+    function purgeRivalTraces() {
+      const prevById = new Map(routes.filter(r => !r.ownerId || r.ownerId === mpClientId).map(r => [r.id, r]));
+      const savedStops = stops.map(s => ({ id: s.id, name: s.name, lat: s.lat, lng: s.lng, waiting: s.waiting }));
+      const savedDepots = depots.filter(d => !d.ownerId || d.ownerId === mpClientId).map(d => ({ id: d.id, name: d.name, lat: d.lat, lng: d.lng }));
+      const savedRoutes = routes.filter(r => !r.ownerId || r.ownerId === mpClientId).map(r => ({
+        id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey,
+        ownerId: mpClientId, ownerCompany: r.ownerCompany || getCompanyName(),
+        depotId: r.depotId ?? null, depotName: r.depotName || '즉시 출고',
+        deadheadCoords: r.deadheadCoords || null, stopIds: r.stopIds || [],
+        segmentCoords: r.segmentCoords || [], headwayMin: r.headwayMin || 15,
+        autoDispatch: !!r.autoDispatch, dispatchTimer: r.dispatchTimer || 0,
+        headwayTimer: r.headwayTimer || 0, nextDispatchMin: r.nextDispatchMin,
+        revenue: r.revenue || 0,
+        buses: r.buses.map(b => ({ state: b.state, idx: b.idx, dir: b.dir, distMoved: b.distMoved, passengers: b.passengers }))
+      }));
+
+      clearMapEntities();
+      savedStops.forEach(s => addStop(s.lat, s.lng, s.name, true, s.id, s.waiting));
+      savedDepots.forEach(d => {
+        const dep = addDepot(d.lat, d.lng, d.name, true, d.id);
+        dep.ownerId = mpClientId;
+      });
+      savedRoutes.forEach(r => {
+        const route = buildRouteObject(r);
+        routes.push(route);
+        const old = prevById.get(r.id);
+        if (r.buses?.length) {
+          r.buses.forEach(b => spawnBus(route, b));
+        } else if (old?.buses?.length) {
+          old.buses.forEach(b => spawnBus(route, b));
+        } else {
+          spawnBus(route);
+        }
+      });
+
+      stopSeq = Math.max(stopSeq, ...stops.map(s => s.id + 1), 1);
+      depotSeq = Math.max(depotSeq, ...depots.map(d => d.id + 1), 1);
+      routeSeq = Math.max(routeSeq, ...routes.map(r => r.id + 1), 1);
+      renderRouteList();
+      updateUI();
+      saveToStorage(false);
+    }
+
     function leaveMultiplayerRoom(silent = false) {
+      clearTimeout(mpSyncTimer);
+      mpSyncTimer = null;
       if (mpPlayersRef) {
         mpPlayersRef.child(mpClientId).remove().catch(() => {});
         mpPlayersRef.off();
@@ -731,6 +785,7 @@
       mpRoomId = null;
       mpPlayersCache = {};
       renderRoomPlayers(null);
+      purgeRivalTraces();
       const statusEl = document.getElementById('mp-status');
       if (statusEl) {
         statusEl.textContent = '오프라인 · 경쟁 모드 대기';
@@ -741,7 +796,7 @@
       document.getElementById('mp-room-input').disabled = false;
       document.getElementById('mp-nick-input').disabled = false;
       document.getElementById('mp-company-input').disabled = false;
-      if (!silent) showToast('경쟁 방에서 나왔습니다.');
+      if (!silent) showToast('경쟁 방에서 나왔고 경쟁업체 흔적을 정리했습니다.');
     }
 
     const REGIONS = {
@@ -1218,12 +1273,20 @@
     }
 
     async function appendDraftStop(stopId) {
+      const nextStop = stops.find(s => s.id === stopId);
+      if (!nextStop) return;
       const btn = document.getElementById('btn-create-route');
       if (draftStopIds.length >= 1) {
-        isRouting = true; btn.disabled = true; btn.textContent = '도로 경로 탐색 중...';
-        const seg = await fetchRoadSegment(stops.find(s => s.id === draftStopIds.at(-1)), stops.find(s => s.id === stopId));
-        draftSegments.push(seg);
-        isRouting = false; btn.disabled = false; btn.textContent = '노선 개통 및 1대 투입';
+        const prevStop = stops.find(s => s.id === draftStopIds.at(-1));
+        if (prevStop) {
+          isRouting = true; if (btn) { btn.disabled = true; btn.textContent = '도로 경로 탐색 중...'; }
+          try {
+            const seg = await fetchRoadSegment(prevStop, nextStop);
+            draftSegments.push(seg);
+          } finally {
+            isRouting = false; if (btn) { btn.disabled = false; btn.textContent = '노선 개통 및 1대 투입'; }
+          }
+        }
       }
       draftStopIds.push(stopId);
       document.getElementById(`stop-el-${stopId}`)?.classList.add('selected');
