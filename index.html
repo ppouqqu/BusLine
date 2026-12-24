@@ -446,7 +446,18 @@
       appId: "1:161814777863:web:136bcbbacc1c1bb83e1aa2"
     };
 
-    const mpClientId = 'c_' + Math.random().toString(36).slice(2, 10);
+    const mpClientId = (() => {
+      try {
+        let saved = localStorage.getItem('busline_client_id_v1');
+        if (!saved) {
+          saved = 'c_' + Math.random().toString(36).slice(2, 10);
+          localStorage.setItem('busline_client_id_v1', saved);
+        }
+        return saved;
+      } catch (e) {
+        return 'c_' + Math.random().toString(36).slice(2, 10);
+      }
+    })();
     const PLAYER_PALETTE = ['#38bdf8', '#f97316', '#a855f7', '#ec4899', '#eab308', '#14b8a6', '#ef4444'];
     let mpDb = null;
     let mpRoomRef = null;
@@ -571,7 +582,7 @@
         if (!mpRoomRef || mpIsApplyingRemote) return;
         const stopsPayload = {};
         stops.forEach(s => { stopsPayload['s_' + s.id] = { id: s.id, name: s.name, lat: s.lat, lng: s.lng, waiting: s.waiting }; });
-        mpStopsRef.set(stopsPayload).catch(() => {});
+        if (Object.keys(stopsPayload).length) mpStopsRef.update(stopsPayload).catch(() => {});
 
         const myDepots = {};
         depots.filter(d => (d.ownerId || mpClientId) === mpClientId).forEach(d => {
@@ -740,10 +751,42 @@
         myPlayerRef.onDisconnect().remove();
 
         const snap = await mpRoomRef.once('value');
-        const val = snap.val();
-        if (val && (val.stops || val.routes || val.depots)) {
+        const val = snap.val() || {};
+        if (val.stops || val.routes || val.depots) {
           mpPlayersCache = val.players || {};
-          rebuildFromCompetitiveSnapshot(val);
+          // 내 로컬 정류장/차고지/노선이 있으면 방 데이터와 합쳐서 유실 방지
+          const myRoutes = routes.filter(r => !r.ownerId || r.ownerId === mpClientId);
+          const myDepots = depots.filter(d => !d.ownerId || d.ownerId === mpClientId);
+          if (myRoutes.length || myDepots.length) {
+            const stopsPayload = {};
+            stops.forEach(s => { stopsPayload['s_' + s.id] = { id: s.id, name: s.name, lat: s.lat, lng: s.lng, waiting: s.waiting }; });
+            if (Object.keys(stopsPayload).length) await mpStopsRef.update(stopsPayload).catch(() => {});
+
+            const depotsPayload = {};
+            myDepots.forEach(d => { depotsPayload['d_' + d.id] = { id: d.id, name: d.name, lat: d.lat, lng: d.lng, ownerId: mpClientId, ownerCompany: comp }; });
+            await mpDepotsRef.child(mpClientId).set(depotsPayload).catch(() => {});
+
+            const routesPayload = {};
+            myRoutes.forEach(r => {
+              routesPayload['r_' + r.id] = {
+                id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey,
+                ownerId: mpClientId, ownerCompany: comp,
+                depotId: r.depotId ?? null, depotName: r.depotName || '즉시 출고',
+                deadheadCoords: r.deadheadCoords || null, stopIds: r.stopIds || [],
+                segmentCoords: r.segmentCoords || [], headwayMin: r.headwayMin || 15,
+                autoDispatch: !!r.autoDispatch, busCount: r.buses.length, revenue: r.revenue || 0
+              };
+            });
+            await mpRoutesRef.child(mpClientId).set(routesPayload).catch(() => {});
+
+            const mergedSnap = await mpRoomRef.once('value');
+            if (mergedSnap.val()) {
+              mpPlayersCache = mergedSnap.val().players || {};
+              rebuildFromCompetitiveSnapshot(mergedSnap.val());
+            }
+          } else {
+            rebuildFromCompetitiveSnapshot(val);
+          }
           showToast(`[${comp}] ${roomId} 경쟁 방에 입장했습니다.`);
         } else {
           await mpMetaRef.set({ createdAt: Date.now() });
