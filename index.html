@@ -273,6 +273,11 @@
     .mp-btn.leave { background: #475569; }
     .mp-status { font-size: 10.5px; color: #94a3b8; }
     .mp-status.on { color: #4ade80; font-weight: 700; }
+    .mp-players { display: flex; flex-wrap: wrap; gap: 4px; }
+    .mp-player-chip {
+      background: #1e293b; border: 1px solid #334155; color: #e2e8f0;
+      font-size: 10.5px; padding: 2px 7px; border-radius: 999px;
+    }
   </style>
 </head>
 <body>
@@ -322,11 +327,13 @@
 
       <div class="mp-bar" id="mp-section">
         <div class="mp-row">
+          <input type="text" id="mp-nick-input" placeholder="닉네임 (예: ppouqqu)" maxlength="16" style="max-width:120px;" />
           <input type="text" id="mp-room-input" placeholder="방 코드 (예: seoul-1)" maxlength="24" />
           <button class="mp-btn" id="mp-join-btn" onclick="joinMultiplayerRoom()">입장</button>
           <button class="mp-btn leave" id="mp-leave-btn" onclick="leaveMultiplayerRoom()" style="display:none;">나가기</button>
         </div>
         <div class="mp-status" id="mp-status">오프라인 (로컬 저장 모드)</div>
+        <div class="mp-players" id="mp-players" style="display:none;"></div>
       </div>
 
       <div class="stats" id="stats-section">
@@ -419,9 +426,38 @@
     const mpClientId = 'c_' + Math.random().toString(36).slice(2, 10);
     let mpDb = null;
     let mpRoomRef = null;
+    let mpPresenceRef = null;
     let mpRoomId = null;
     let mpIsApplyingRemote = false;
     let mpSyncTimer = null;
+
+    function getMpNickname() {
+      const inp = document.getElementById('mp-nick-input');
+      const saved = localStorage.getItem('busline_nick_v1') || '';
+      const raw = (inp?.value || saved || '').trim();
+      const nick = raw.slice(0, 16) || ('기사_' + mpClientId.slice(2, 6));
+      if (inp && !inp.value) inp.value = nick;
+      localStorage.setItem('busline_nick_v1', nick);
+      return nick;
+    }
+
+    function renderRoomPlayers(playersObj) {
+      const el = document.getElementById('mp-players');
+      if (!el) return;
+      const list = Object.entries(playersObj || {})
+        .filter(([, p]) => p && p.name)
+        .sort((a, b) => (a[1].joinedAt || 0) - (b[1].joinedAt || 0));
+      if (!mpRoomId || !list.length) {
+        el.style.display = 'none';
+        el.innerHTML = '';
+        return;
+      }
+      el.style.display = 'flex';
+      el.innerHTML = list.map(([id, p]) => {
+        const me = id === mpClientId ? ' (나)' : '';
+        return `<span class="mp-player-chip">🟢 ${escapeHtml(p.name)}${me}</span>`;
+      }).join('');
+    }
 
     function isFirebaseConfigured() {
       return FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith('YOUR_') &&
@@ -511,8 +547,11 @@
       if (!initFirebase()) return;
 
       if (mpRoomRef) mpRoomRef.off();
+      if (mpPresenceRef) mpPresenceRef.off();
       mpRoomId = roomId;
+      const nick = getMpNickname();
       mpRoomRef = mpDb.ref('rooms/' + roomId);
+      mpPresenceRef = mpDb.ref('rooms/' + roomId + '/players');
 
       const statusEl = document.getElementById('mp-status');
       statusEl.textContent = `방 [${roomId}] 연결 중...`;
@@ -534,11 +573,17 @@
           applyRemoteRoomData(val);
         });
 
+        const myPresenceRef = mpPresenceRef.child(mpClientId);
+        await myPresenceRef.set({ name: nick, joinedAt: firebase.database.ServerValue.TIMESTAMP });
+        myPresenceRef.onDisconnect().remove();
+        mpPresenceRef.on('value', ps => renderRoomPlayers(ps.val()));
+
         statusEl.textContent = `🟢 온라인 · 방 코드: ${roomId}`;
         statusEl.classList.add('on');
         document.getElementById('mp-join-btn').style.display = 'none';
         document.getElementById('mp-leave-btn').style.display = 'inline-block';
         document.getElementById('mp-room-input').disabled = true;
+        document.getElementById('mp-nick-input').disabled = true;
       } catch (e) {
         statusEl.textContent = '연결 실패 (Firebase 규칙·주소 확인)';
         showToast('방 연결에 실패했습니다.');
@@ -547,14 +592,20 @@
     }
 
     function leaveMultiplayerRoom() {
+      if (mpPresenceRef) {
+        mpPresenceRef.child(mpClientId).remove().catch(() => {});
+        mpPresenceRef.off();
+      }
       if (mpRoomRef) mpRoomRef.off();
-      mpRoomRef = null; mpRoomId = null;
+      mpPresenceRef = null; mpRoomRef = null; mpRoomId = null;
+      renderRoomPlayers(null);
       const statusEl = document.getElementById('mp-status');
       statusEl.textContent = '오프라인 (로컬 저장 모드)';
       statusEl.classList.remove('on');
       document.getElementById('mp-join-btn').style.display = 'inline-block';
       document.getElementById('mp-leave-btn').style.display = 'none';
       document.getElementById('mp-room-input').disabled = false;
+      document.getElementById('mp-nick-input').disabled = false;
       showToast('멀티플레이 방에서 나왔습니다.');
     }
 
@@ -1577,6 +1628,11 @@
       }).join('');
     }
 
+    (function initNickInput() {
+      const inp = document.getElementById('mp-nick-input');
+      const saved = localStorage.getItem('busline_nick_v1');
+      if (inp && saved) inp.value = saved;
+    })();
     applyMobileLayout(true);
     if (!loadFromStorage(false)) seedDefaultMap();
     requestAnimationFrame(tick);
