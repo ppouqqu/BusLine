@@ -565,6 +565,7 @@
 
     function syncCompetitiveState() {
       if (!mpRoomRef || mpIsApplyingRemote) return;
+      if (isRouting || mode === 'route') return;
       clearTimeout(mpSyncTimer);
       mpSyncTimer = setTimeout(() => {
         if (!mpRoomRef || mpIsApplyingRemote) return;
@@ -614,7 +615,7 @@
     }
 
     function flushPendingMultiplayerSnapshot() {
-      if (!mpPendingSnapshot || isRouting || (mode === 'route' && draftStopIds.length > 0)) return;
+      if (!mpPendingSnapshot || isRouting || mode === 'route') return;
       const snap = mpPendingSnapshot;
       mpPendingSnapshot = null;
       rebuildFromCompetitiveSnapshot(snap);
@@ -622,7 +623,7 @@
 
     function rebuildFromCompetitiveSnapshot(roomVal) {
       if (!roomVal) return;
-      if (isRouting || (mode === 'route' && draftStopIds.length > 0)) {
+      if (isRouting || mode === 'route') {
         mpPendingSnapshot = roomVal;
         return;
       }
@@ -636,7 +637,7 @@
         const stopsObj = roomVal.stops || {};
         Object.values(stopsObj).forEach(s => {
           if (!s || typeof s.lat !== 'number') return;
-          addStop(s.lat, s.lng, s.name, true, s.id, s.waiting);
+          addStop(s.lat, s.lng, s.name, true, Number(s.id), s.waiting);
         });
 
         const depotsByOwner = roomVal.depots || {};
@@ -658,7 +659,7 @@
               ownerId, ownerCompany: r.ownerCompany || mpPlayersCache[ownerId]?.company || '경쟁사',
               depotId: r.depotId ?? null, depotName: r.depotName || '즉시 출고',
               deadheadCoords: r.deadheadCoords ? normalizeCoordsArray(r.deadheadCoords) : null,
-              stopIds: Array.isArray(r.stopIds) ? r.stopIds : Object.values(r.stopIds || {}),
+              stopIds: (Array.isArray(r.stopIds) ? r.stopIds : Object.values(r.stopIds || {})).map(Number),
               segmentCoords: normalizeSegments(r.segmentCoords), headwayMin: r.headwayMin || 15,
               autoDispatch: !!r.autoDispatch, dispatchTimer: 0, headwayTimer: 0,
               revenue: r.revenue || 0
@@ -1274,26 +1275,36 @@
     }
 
     function redrawDraft() {
-      if (draftLine) { map.removeLayer(draftLine); draftLine = null; }
-      let coords = draftSegments.flat().filter(pt => Array.isArray(pt) && pt.length === 2);
+      let coords = draftSegments
+        .flat()
+        .filter(pt => Array.isArray(pt) && pt.length >= 2 && Number.isFinite(Number(pt[0])) && Number.isFinite(Number(pt[1])))
+        .map(pt => [Number(pt[0]), Number(pt[1])]);
+
       if (coords.length < 2 && draftStopIds.length >= 2) {
         coords = draftStopIds
-          .map(id => stops.find(s => s.id === id))
-          .filter(Boolean)
+          .map(id => stops.find(s => Number(s.id) === Number(id)))
+          .filter(s => s && Number.isFinite(s.lat) && Number.isFinite(s.lng))
           .map(s => [s.lat, s.lng]);
       }
+
       if (coords.length >= 2) {
-        draftLine = L.polyline(coords, {
+        const newLine = L.polyline(coords, {
           color: '#f59e0b',
           weight: 5,
           opacity: 0.95,
           dashArray: '8, 6'
         }).addTo(map);
+        if (draftLine) map.removeLayer(draftLine);
+        draftLine = newLine;
         if (draftLine.bringToFront) draftLine.bringToFront();
       }
-      document.getElementById('draft-stops-text').textContent = draftStopIds.length
-        ? draftStopIds.map(id => stops.find(s => s.id === id)?.name || '').filter(Boolean).join(' → ')
-        : '없음';
+
+      const txtEl = document.getElementById('draft-stops-text');
+      if (txtEl) {
+        txtEl.textContent = draftStopIds.length
+          ? draftStopIds.map(id => stops.find(s => Number(s.id) === Number(id))?.name || '').filter(Boolean).join(' → ')
+          : '없음';
+      }
     }
 
     let pendingRevisitStopId = null;
@@ -1433,7 +1444,9 @@
       });
       routes.push(route);
       spawnBus(route);
-      clearDraft(); renderRouteList(); updateUI(); saveToStorage(false);
+      clearDraft();
+      mpPendingSnapshot = null;
+      renderRouteList(); updateUI(); saveToStorage(false);
       if (isMobileDevice()) toggleSheet(false);
       showToast(`[${REGIONS[regionKey].name}] ${route.name}번 노선 개통!`);
     }
