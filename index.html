@@ -345,18 +345,20 @@
       </div>
 
       <div class="mp-bar" id="mp-section">
-        <div class="mp-row">
-          <input type="text" id="mp-nick-input" placeholder="닉네임 (예: ppouqqu)" maxlength="16" style="max-width:106px;" />
-          <input type="text" id="mp-company-input" placeholder="회사명 (필수)" maxlength="18" style="max-width:124px;" />
-          <input type="text" id="mp-room-input" placeholder="방 코드" maxlength="24" />
+        <div class="section-title" style="margin-bottom:2px; display:flex; justify-content:space-between; align-items:center;">
+          <span>🏆 글로벌 리더보드</span>
+          <span style="font-size:10px; color:#94a3b8; font-weight:600;">싱글플레이 · 기록 경쟁</span>
         </div>
         <div class="mp-row">
-          <div class="mp-status" id="mp-status" style="flex:1;">오프라인 · 경쟁 모드 대기</div>
-          <button class="mp-btn" id="mp-join-btn" onclick="joinMultiplayerRoom()">경쟁 방 입장</button>
-          <button class="mp-btn leave" id="mp-leave-btn" onclick="leaveMultiplayerRoom()" style="display:none;">나가기</button>
+          <input type="text" id="lb-nick-input" placeholder="닉네임 (예: ppouqqu)" maxlength="16" style="max-width:120px;" />
+          <input type="text" id="lb-company-input" placeholder="회사명 (예: 희망운수)" maxlength="18" />
         </div>
-        <div class="mp-players" id="mp-players" style="display:none;"></div>
-        <div class="mp-leaderboard" id="mp-leaderboard" style="display:none;"></div>
+        <div class="mp-row">
+          <div class="mp-status" id="lb-status" style="flex:1;">리더보드 불러오는 중...</div>
+          <button class="mp-btn" id="lb-submit-btn" onclick="submitLeaderboardScore()">기록 등록</button>
+          <button class="mp-btn leave" id="lb-refresh-btn" onclick="loadLeaderboard(true)">새로고침</button>
+        </div>
+        <div class="mp-leaderboard" id="lb-list" style="display:flex; max-height:140px; overflow-y:auto;"></div>
       </div>
 
       <div class="stats" id="stats-section">
@@ -446,104 +448,52 @@
       appId: "1:161814777863:web:136bcbbacc1c1bb83e1aa2"
     };
 
-    const mpClientId = (() => {
+    const lbClientId = (() => {
       try {
-        // 같은 브라우저의 두 탭에서 테스트할 때도 서로 다른 회사 ID를 쓰도록 sessionStorage 사용
-        let saved = sessionStorage.getItem('busline_client_id_v2');
+        let saved = localStorage.getItem('busline_lb_id_v1');
         if (!saved) {
-          saved = 'c_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36).slice(-4);
-          sessionStorage.setItem('busline_client_id_v2', saved);
+          saved = 'u_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36).slice(-4);
+          localStorage.setItem('busline_lb_id_v1', saved);
         }
         return saved;
       } catch (e) {
-        return 'c_' + Math.random().toString(36).slice(2, 10);
+        return 'u_' + Math.random().toString(36).slice(2, 10);
       }
     })();
-    const PLAYER_PALETTE = ['#38bdf8', '#f97316', '#a855f7', '#ec4899', '#eab308', '#14b8a6', '#ef4444'];
-    let mpDb = null;
-    let mpRoomRef = null;
-    let mpPlayersRef = null;
-    let mpStopsRef = null;
-    let mpDepotsRef = null;
-    let mpRoutesRef = null;
-    let mpMetaRef = null;
-    let mpRoomId = null;
-    let mpIsApplyingRemote = false;
-    let mpSyncTimer = null;
-    let mpPlayersCache = {};
-    let mpPendingSnapshot = null;
 
-    function getMpNickname() {
-      const inp = document.getElementById('mp-nick-input');
+    const PLAYER_PALETTE = ['#38bdf8', '#f97316', '#a855f7', '#ec4899', '#eab308', '#14b8a6', '#ef4444'];
+    let lbDb = null;
+    let lbRef = null;
+    let lbLastAutoSubmit = 0;
+
+    // 호환용 더미 변수/함수 (싱글플레이 전용)
+    const mpRoomId = null;
+    const mpClientId = lbClientId;
+    function syncCompetitiveState() {}
+    function flushPendingMultiplayerSnapshot() {}
+    function getPlayerColor(id) {
+      const hash = String(id || lbClientId).split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+      return PLAYER_PALETTE[hash % PLAYER_PALETTE.length];
+    }
+    function getOwnerLabel() { return getCompanyName() || '내 회사'; }
+
+    function getLbNickname() {
+      const inp = document.getElementById('lb-nick-input');
       const saved = localStorage.getItem('busline_nick_v1') || '';
       const raw = (inp?.value || saved || '').trim();
-      const nick = raw.slice(0, 16) || ('기사_' + mpClientId.slice(2, 6));
+      const nick = raw.slice(0, 16) || ('기사_' + lbClientId.slice(2, 6));
       if (inp && !inp.value) inp.value = nick;
       localStorage.setItem('busline_nick_v1', nick);
       return nick;
     }
 
     function getCompanyName() {
-      const inp = document.getElementById('mp-company-input');
-      const raw = (inp?.value ?? '').trim();
+      const inp = document.getElementById('lb-company-input');
+      const saved = localStorage.getItem('busline_company_v1') || '';
+      const raw = (inp?.value || saved || '').trim();
       const comp = raw.slice(0, 18);
       if (comp) localStorage.setItem('busline_company_v1', comp);
-      else localStorage.removeItem('busline_company_v1');
       return comp;
-    }
-
-    function getPlayerColor(clientId) {
-      if (mpPlayersCache[clientId]?.color) return mpPlayersCache[clientId].color;
-      const hash = String(clientId).split('').reduce((a, c) => a + c.charCodeAt(0), 0);
-      return PLAYER_PALETTE[hash % PLAYER_PALETTE.length];
-    }
-
-    function getOwnerLabel(ownerId) {
-      if (!ownerId || ownerId === mpClientId) return `${getCompanyName()} (내 회사)`;
-      const p = mpPlayersCache[ownerId];
-      return p ? `${p.company || '경쟁사'} · ${p.name}` : `경쟁사 (${String(ownerId).slice(2, 6)})`;
-    }
-
-    function renderRoomPlayers(playersObj) {
-      mpPlayersCache = playersObj || {};
-      const el = document.getElementById('mp-players');
-      const lb = document.getElementById('mp-leaderboard');
-      const list = Object.entries(mpPlayersCache)
-        .filter(([, p]) => p && (p.name || p.company))
-        .sort((a, b) => (b[1].revenue || 0) - (a[1].revenue || 0) || (b[1].money || 0) - (a[1].money || 0));
-
-      if (!mpRoomId || !list.length) {
-        if (el) { el.style.display = 'none'; el.innerHTML = ''; }
-        if (lb) { lb.style.display = 'none'; lb.innerHTML = ''; }
-        return;
-      }
-
-      if (el) {
-        el.style.display = 'flex';
-        el.innerHTML = list.map(([id, p]) => {
-          const me = id === mpClientId ? ' (나)' : '';
-          const comp = p.company || '운수사';
-          return `<span class="mp-player-chip" style="border-color:${p.color || '#38bdf8'}">🏢 ${escapeHtml(comp)} · ${escapeHtml(p.name || '')}${me}</span>`;
-        }).join('');
-      }
-
-      if (lb) {
-        lb.style.display = 'flex';
-        lb.innerHTML = list.map(([id, p], idx) => {
-          const revMan = Math.floor((p.revenue || 0) / 10000).toLocaleString();
-          const pax = (p.pax || 0).toLocaleString();
-          return `<div class="mp-lb-row">
-            <div class="mp-lb-left">
-              <span>${idx + 1}위</span>
-              <span class="mp-color-dot" style="background:${p.color || '#38bdf8'}"></span>
-              <span class="mp-lb-name">${escapeHtml(p.company || p.name)}${id === mpClientId ? ' ★' : ''}</span>
-            </div>
-            <span class="mp-lb-val">${revMan}만 · ${pax}명</span>
-          </div>`;
-        }).join('');
-      }
-      depots.forEach(d => { if (d.marker) d.marker.setIcon(getDepotIcon(d)); });
-      renderRouteList();
     }
 
     function isFirebaseConfigured() {
@@ -552,339 +502,115 @@
     }
 
     function initFirebase() {
-      if (mpDb) return true;
+      if (lbDb) return true;
       if (!isFirebaseConfigured()) {
-        showToast('코드 상단의 FIREBASE_CONFIG 값을 먼저 입력해주세요.');
+        const st = document.getElementById('lb-status');
+        if (st) st.textContent = 'Firebase 설정 필요';
         return false;
       }
-      if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
-      mpDb = firebase.database();
-      return true;
+      try {
+        if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+        lbDb = firebase.database();
+        lbRef = lbDb.ref('leaderboard');
+        return true;
+      } catch (e) {
+        return false;
+      }
     }
 
-    function pushMyPlayerStats() {
-      if (!mpPlayersRef) return;
-      const myRevenue = routes.filter(r => (r.ownerId || mpClientId) === mpClientId).reduce((a, r) => a + (r.revenue || 0), 0);
-      mpPlayersRef.child(mpClientId).update({
-        name: getMpNickname(),
-        company: getCompanyName(),
-        color: getPlayerColor(mpClientId),
-        money: unlimitedMoney ? 0 : money,
-        revenue: myRevenue,
-        pax: totalPax,
-        updatedAt: Date.now()
-      }).catch(() => {});
+    function getMyTotalRevenue() {
+      return routes.reduce((a, r) => a + (r.revenue || 0), 0);
     }
 
-    function syncCompetitiveState() {
-      if (!mpRoomRef || mpIsApplyingRemote) return;
-      if (isRouting) return;
-      clearTimeout(mpSyncTimer);
-      mpSyncTimer = setTimeout(() => {
-        if (!mpRoomRef || mpIsApplyingRemote) return;
-        const stopsPayload = {};
-        stops.forEach(s => { stopsPayload['s_' + s.id] = { id: s.id, name: s.name, lat: s.lat, lng: s.lng, waiting: s.waiting }; });
-        if (Object.keys(stopsPayload).length) mpStopsRef.update(stopsPayload).catch(() => {});
+    function renderLeaderboard(dataObj) {
+      const listEl = document.getElementById('lb-list');
+      const st = document.getElementById('lb-status');
+      if (!listEl) return;
 
-        const myDepots = {};
-        depots.filter(d => (d.ownerId || mpClientId) === mpClientId).forEach(d => {
-          myDepots['d_' + d.id] = { id: d.id, name: d.name, lat: d.lat, lng: d.lng, ownerId: mpClientId, ownerCompany: getCompanyName() };
-        });
-        mpDepotsRef.child(mpClientId).set(myDepots).catch(() => {});
+      const entries = Object.entries(dataObj || {})
+        .filter(([, p]) => p && (p.company || p.name))
+        .sort((a, b) => (b[1].revenue || 0) - (a[1].revenue || 0) || (b[1].pax || 0) - (a[1].pax || 0))
+        .slice(0, 20);
 
-        const myRoutes = {};
-        const companyName = getCompanyName();
-        routes.filter(r => (r.ownerId || mpClientId) === mpClientId).forEach(r => {
-          myRoutes['r_' + r.id] = {
-            id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey,
-            ownerId: mpClientId, ownerCompany: companyName,
-            depotId: r.depotId ?? null, depotName: r.depotName || '즉시 출고',
-            deadheadCoords: r.deadheadCoords || null, stopIds: r.stopIds || [],
-            segmentCoords: r.segmentCoords || [], headwayMin: r.headwayMin || 15,
-            autoDispatch: !!r.autoDispatch, busCount: r.buses.length, revenue: r.revenue || 0
-          };
-        });
-        mpRoutesRef.child(mpClientId).set(myRoutes).catch(() => {});
-        pushMyPlayerStats();
-      }, 250);
-    }
-
-    function normalizeCoordsArray(raw) {
-      if (!raw) return [];
-      const arr = Array.isArray(raw) ? raw : Object.values(raw);
-      return arr
-        .map(pt => {
-          if (Array.isArray(pt) && pt.length >= 2) return [Number(pt[0]), Number(pt[1])];
-          if (pt && typeof pt.lat === 'number' && typeof pt.lng === 'number') return [pt.lat, pt.lng];
-          return null;
-        })
-        .filter(pt => pt && Number.isFinite(pt[0]) && Number.isFinite(pt[1]));
-    }
-
-    function normalizeSegments(rawSegs) {
-      if (!rawSegs) return [];
-      const arr = Array.isArray(rawSegs) ? rawSegs : Object.values(rawSegs);
-      return arr.map(normalizeCoordsArray).filter(seg => seg.length >= 2);
-    }
-
-    function flushPendingMultiplayerSnapshot() {
-      if (!mpPendingSnapshot || isRouting || (mode === 'route' && draftStopIds.length > 0)) return;
-      const snap = mpPendingSnapshot;
-      mpPendingSnapshot = null;
-      rebuildFromCompetitiveSnapshot(snap);
-    }
-
-    function rebuildFromCompetitiveSnapshot(roomVal) {
-      if (!roomVal) return;
-      if (isRouting || (mode === 'route' && draftStopIds.length > 0)) {
-        mpPendingSnapshot = roomVal;
+      if (!entries.length) {
+        listEl.innerHTML = '<div style="font-size:11px; color:#64748b; text-align:center; padding:6px 0;">아직 등록된 기록이 없습니다. 첫 번째로 등록해보세요!</div>';
+        if (st) { st.textContent = '등록된 기록 없음'; st.classList.remove('on'); }
         return;
       }
-      mpIsApplyingRemote = true;
-      const savedDraftIds = [...draftStopIds];
-      const savedDraftSegments = draftSegments.map(s => s.slice());
+
+      const myRankIdx = entries.findIndex(([id]) => id === lbClientId);
+      if (st) {
+        st.textContent = myRankIdx >= 0 ? `내 순위: ${myRankIdx + 1}위 / ${entries.length}개사` : `상위 ${entries.length}개사 표시 중`;
+        st.classList.add('on');
+      }
+
+      listEl.innerHTML = entries.map(([id, p], idx) => {
+        const revMan = Math.floor((p.revenue || 0) / 10000).toLocaleString();
+        const pax = (p.pax || 0).toLocaleString();
+        const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}위`;
+        const isMe = id === lbClientId;
+        const comp = p.company || p.name || '운수사';
+        const sub = p.name && p.company ? ` (${escapeHtml(p.name)})` : '';
+        return `<div class="mp-lb-row" style="${isMe ? 'background:rgba(56,189,248,0.12); border-radius:4px; padding:2px 4px;' : 'padding:2px 4px;'}">
+          <div class="mp-lb-left">
+            <span style="min-width:24px; font-weight:700;">${medal}</span>
+            <span class="mp-color-dot" style="background:${p.color || getPlayerColor(id)}"></span>
+            <span class="mp-lb-name" title="${escapeHtml(comp + sub)}">${escapeHtml(comp)}${isMe ? ' ★' : ''}</span>
+          </div>
+          <span class="mp-lb-val">${revMan}만 · ${pax}명</span>
+        </div>`;
+      }).join('');
+    }
+
+    async function loadLeaderboard(notify = false) {
+      if (!initFirebase()) return;
+      const st = document.getElementById('lb-status');
+      if (st) st.textContent = '리더보드 조회 중...';
       try {
-        const prevById = new Map(routes.map(r => [r.ownerId + '_' + r.id, r]));
-        clearMapEntities(true);
-
-        const stopsObj = roomVal.stops || {};
-        Object.values(stopsObj).forEach(s => {
-          if (!s || typeof s.lat !== 'number') return;
-          addStop(s.lat, s.lng, s.name, true, Number(s.id), s.waiting);
-        });
-
-        const depotsByOwner = roomVal.depots || {};
-        Object.entries(depotsByOwner).forEach(([ownerId, dMap]) => {
-          Object.values(dMap || {}).forEach(d => {
-            if (!d || typeof d.lat !== 'number') return;
-            const compName = d.ownerCompany || mpPlayersCache[ownerId]?.company || '경쟁사';
-            addDepot(d.lat, d.lng, d.name, true, d.id, ownerId, compName);
-          });
-        });
-
-        const routesByOwner = roomVal.routes || {};
-        Object.entries(routesByOwner).forEach(([ownerId, rMap]) => {
-          Object.values(rMap || {}).forEach(r => {
-            if (!r || !r.stopIds) return;
-            const stopIds = (Array.isArray(r.stopIds) ? r.stopIds : Object.values(r.stopIds || {})).map(Number).filter(Number.isFinite);
-            if (stopIds.length < 2) return;
-            let segCoords = normalizeSegments(r.segmentCoords);
-            if (segCoords.length < stopIds.length - 1) {
-              const fallback = [];
-              for (let i = 0; i < stopIds.length - 1; i++) {
-                const a = stops.find(s => Number(s.id) === stopIds[i]);
-                const b = stops.find(s => Number(s.id) === stopIds[i + 1]);
-                if (a && b) fallback.push([[a.lat, a.lng], [b.lat, b.lng]]);
-              }
-              if (fallback.length) segCoords = fallback;
-            }
-            const route = buildRouteObject({
-              id: Number(r.id), name: r.name, regionKey: r.regionKey, typeKey: r.typeKey,
-              ownerId, ownerCompany: r.ownerCompany || mpPlayersCache[ownerId]?.company || '경쟁사',
-              depotId: r.depotId ?? null, depotName: r.depotName || '즉시 출고',
-              deadheadCoords: r.deadheadCoords ? normalizeCoordsArray(r.deadheadCoords) : null,
-              stopIds,
-              segmentCoords: segCoords, headwayMin: r.headwayMin || 15,
-              autoDispatch: !!r.autoDispatch, dispatchTimer: 0, headwayTimer: 0,
-              revenue: r.revenue || 0
-            });
-            routes.push(route);
-            const old = prevById.get(ownerId + '_' + r.id);
-            const count = Math.max(1, r.busCount || 1);
-            for (let i = 0; i < count; i++) {
-              const oldBus = old?.buses?.[i];
-              spawnBus(route, oldBus ? { state: oldBus.state, idx: oldBus.idx, dir: oldBus.dir, distMoved: oldBus.distMoved, passengers: oldBus.passengers } : (i === 0 ? null : { state: 'pending', idx: 0, dir: 1, distMoved: 0, passengers: 0 }));
-            }
-          });
-        });
-
-        stopSeq = Math.max(stopSeq, ...stops.map(s => s.id + 1), 1);
-        depotSeq = Math.max(depotSeq, ...depots.map(d => d.id + 1), 1);
-        routeSeq = Math.max(routeSeq, ...routes.map(r => r.id + 1), 1);
-        if (mode === 'route' && savedDraftIds.length) {
-          draftStopIds = savedDraftIds.filter(id => stops.some(s => s.id === id));
-          draftSegments = savedDraftSegments;
-          draftStopIds.forEach(id => document.getElementById(`stop-el-${id}`)?.classList.add('selected'));
-          redrawDraft();
-        }
-        renderRouteList();
-        updateUI();
-      } finally {
-        mpIsApplyingRemote = false;
+        const snap = await lbRef.once('value');
+        renderLeaderboard(snap.val());
+        if (notify) showToast('리더보드를 새로고침했습니다.');
+      } catch (e) {
+        if (st) { st.textContent = '불러오기 실패 (네트워크·규칙 확인)'; st.classList.remove('on'); }
+        if (notify) showToast('리더보드 불러오기에 실패했습니다.');
       }
     }
 
-    async function joinMultiplayerRoom() {
-      const raw = (document.getElementById('mp-room-input')?.value || '').trim();
-      const roomId = raw.replace(/[^a-zA-Z0-9_-]/g, '');
-      if (!roomId) return showToast('영문/숫자 방 코드를 입력하세요.');
+    async function submitLeaderboardScore(silent = false) {
+      if (!initFirebase()) {
+        if (!silent) showToast('Firebase 연결을 확인하세요.');
+        return;
+      }
       const comp = getCompanyName();
       if (!comp) {
-        const cinp = document.getElementById('mp-company-input');
-        cinp?.focus();
-        return showToast('회사 이름을 반드시 입력하세요.');
+        if (!silent) {
+          document.getElementById('lb-company-input')?.focus();
+          showToast('회사 이름을 먼저 입력하세요.');
+        }
+        return;
       }
-      if (!initFirebase()) return;
-
-      leaveMultiplayerRoom(true);
-      mpRoomId = roomId;
-      const nick = getMpNickname();
-      const color = getPlayerColor(mpClientId);
-
-      mpRoomRef = mpDb.ref('rooms/' + roomId);
-      mpPlayersRef = mpRoomRef.child('players');
-      mpStopsRef = mpRoomRef.child('stops');
-      mpDepotsRef = mpRoomRef.child('depots');
-      mpRoutesRef = mpRoomRef.child('routes');
-      mpMetaRef = mpRoomRef.child('meta');
-
-      const statusEl = document.getElementById('mp-status');
-      statusEl.textContent = `경쟁 방 [${roomId}] 연결 중...`;
-      statusEl.classList.remove('on');
-
+      const nick = getLbNickname();
+      const revenue = getMyTotalRevenue();
+      const totalBuses = routes.reduce((a, r) => a + r.buses.length, 0);
+      const payload = {
+        name: nick,
+        company: comp,
+        color: getPlayerColor(lbClientId),
+        revenue,
+        pax: totalPax,
+        routesCount: routes.length,
+        busesCount: totalBuses,
+        day: gameDay,
+        unlimited: !!unlimitedMoney,
+        updatedAt: Date.now()
+      };
       try {
-        const myPlayerRef = mpPlayersRef.child(mpClientId);
-        await myPlayerRef.set({
-          name: nick, company: comp, color,
-          money: unlimitedMoney ? 0 : money, revenue: 0, pax: totalPax,
-          joinedAt: firebase.database.ServerValue.TIMESTAMP
-        });
-        myPlayerRef.onDisconnect().remove();
-
-        const snap = await mpRoomRef.once('value');
-        const val = snap.val() || {};
-        if (val.stops || val.routes || val.depots) {
-          mpPlayersCache = val.players || {};
-          // 내 로컬 정류장/차고지/노선이 있으면 방 데이터와 합쳐서 유실 방지
-          const myRoutes = routes.filter(r => !r.ownerId || r.ownerId === mpClientId);
-          const myDepots = depots.filter(d => !d.ownerId || d.ownerId === mpClientId);
-          if (myRoutes.length || myDepots.length) {
-            const stopsPayload = {};
-            stops.forEach(s => { stopsPayload['s_' + s.id] = { id: s.id, name: s.name, lat: s.lat, lng: s.lng, waiting: s.waiting }; });
-            if (Object.keys(stopsPayload).length) await mpStopsRef.update(stopsPayload).catch(() => {});
-
-            const depotsPayload = {};
-            myDepots.forEach(d => { depotsPayload['d_' + d.id] = { id: d.id, name: d.name, lat: d.lat, lng: d.lng, ownerId: mpClientId, ownerCompany: comp }; });
-            await mpDepotsRef.child(mpClientId).set(depotsPayload).catch(() => {});
-
-            const routesPayload = {};
-            myRoutes.forEach(r => {
-              routesPayload['r_' + r.id] = {
-                id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey,
-                ownerId: mpClientId, ownerCompany: comp,
-                depotId: r.depotId ?? null, depotName: r.depotName || '즉시 출고',
-                deadheadCoords: r.deadheadCoords || null, stopIds: r.stopIds || [],
-                segmentCoords: r.segmentCoords || [], headwayMin: r.headwayMin || 15,
-                autoDispatch: !!r.autoDispatch, busCount: r.buses.length, revenue: r.revenue || 0
-              };
-            });
-            await mpRoutesRef.child(mpClientId).set(routesPayload).catch(() => {});
-
-            const mergedSnap = await mpRoomRef.once('value');
-            if (mergedSnap.val()) {
-              mpPlayersCache = mergedSnap.val().players || {};
-              rebuildFromCompetitiveSnapshot(mergedSnap.val());
-            }
-          } else {
-            rebuildFromCompetitiveSnapshot(val);
-          }
-          showToast(`[${comp}] ${roomId} 경쟁 방에 입장했습니다.`);
-        } else {
-          await mpMetaRef.set({ createdAt: Date.now() });
-          syncCompetitiveState();
-          showToast(`새 경쟁 방 [${roomId}]을(를) 개설했습니다.`);
-        }
-
-        mpPlayersRef.on('value', ps => renderRoomPlayers(ps.val()));
-        mpRoomRef.on('value', s => {
-          const v = s.val();
-          if (!v) return;
-          mpPlayersCache = v.players || {};
-          rebuildFromCompetitiveSnapshot(v);
-          renderRoomPlayers(mpPlayersCache);
-        });
-
-        statusEl.textContent = `⚔️ 경쟁 중 · ${comp} (${roomId})`;
-        statusEl.classList.add('on');
-        document.getElementById('mp-join-btn').style.display = 'none';
-        document.getElementById('mp-leave-btn').style.display = 'inline-block';
-        document.getElementById('mp-room-input').disabled = true;
-        document.getElementById('mp-nick-input').disabled = true;
-        document.getElementById('mp-company-input').disabled = true;
+        await lbRef.child(lbClientId).set(payload);
+        if (!silent) showToast(`[${comp}] 리더보드에 기록이 등록되었습니다!`);
+        await loadLeaderboard(false);
       } catch (e) {
-        statusEl.textContent = '연결 실패 (Firebase 규칙·주소 확인)';
-        showToast('경쟁 방 연결에 실패했습니다.');
-        leaveMultiplayerRoom(true);
+        if (!silent) showToast('기록 등록에 실패했습니다. (Firebase 규칙 확인)');
       }
-    }
-
-    function purgeRivalTraces() {
-      const prevById = new Map(routes.filter(r => !r.ownerId || r.ownerId === mpClientId).map(r => [r.id, r]));
-      const savedStops = stops.map(s => ({ id: s.id, name: s.name, lat: s.lat, lng: s.lng, waiting: s.waiting }));
-      const savedDepots = depots.filter(d => !d.ownerId || d.ownerId === mpClientId).map(d => ({ id: d.id, name: d.name, lat: d.lat, lng: d.lng }));
-      const savedRoutes = routes.filter(r => !r.ownerId || r.ownerId === mpClientId).map(r => ({
-        id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey,
-        ownerId: mpClientId, ownerCompany: r.ownerCompany || getCompanyName(),
-        depotId: r.depotId ?? null, depotName: r.depotName || '즉시 출고',
-        deadheadCoords: r.deadheadCoords || null, stopIds: r.stopIds || [],
-        segmentCoords: r.segmentCoords || [], headwayMin: r.headwayMin || 15,
-        autoDispatch: !!r.autoDispatch, dispatchTimer: r.dispatchTimer || 0,
-        headwayTimer: r.headwayTimer || 0, nextDispatchMin: r.nextDispatchMin,
-        revenue: r.revenue || 0,
-        buses: r.buses.map(b => ({ state: b.state, idx: b.idx, dir: b.dir, distMoved: b.distMoved, passengers: b.passengers }))
-      }));
-
-      clearMapEntities();
-      savedStops.forEach(s => addStop(s.lat, s.lng, s.name, true, s.id, s.waiting));
-      savedDepots.forEach(d => {
-        const dep = addDepot(d.lat, d.lng, d.name, true, d.id);
-        dep.ownerId = mpClientId;
-      });
-      savedRoutes.forEach(r => {
-        const route = buildRouteObject(r);
-        routes.push(route);
-        const old = prevById.get(r.id);
-        if (r.buses?.length) {
-          r.buses.forEach(b => spawnBus(route, b));
-        } else if (old?.buses?.length) {
-          old.buses.forEach(b => spawnBus(route, b));
-        } else {
-          spawnBus(route);
-        }
-      });
-
-      stopSeq = Math.max(stopSeq, ...stops.map(s => s.id + 1), 1);
-      depotSeq = Math.max(depotSeq, ...depots.map(d => d.id + 1), 1);
-      routeSeq = Math.max(routeSeq, ...routes.map(r => r.id + 1), 1);
-      renderRouteList();
-      updateUI();
-      saveToStorage(false);
-    }
-
-    function leaveMultiplayerRoom(silent = false) {
-      clearTimeout(mpSyncTimer);
-      mpSyncTimer = null;
-      if (mpPlayersRef) {
-        mpPlayersRef.child(mpClientId).remove().catch(() => {});
-        mpPlayersRef.off();
-      }
-      if (mpRoomRef) mpRoomRef.off();
-      mpPlayersRef = mpStopsRef = mpDepotsRef = mpRoutesRef = mpMetaRef = mpRoomRef = null;
-      mpRoomId = null;
-      mpPlayersCache = {};
-      renderRoomPlayers(null);
-      purgeRivalTraces();
-      const statusEl = document.getElementById('mp-status');
-      if (statusEl) {
-        statusEl.textContent = '오프라인 · 경쟁 모드 대기';
-        statusEl.classList.remove('on');
-      }
-      document.getElementById('mp-join-btn').style.display = 'inline-block';
-      document.getElementById('mp-leave-btn').style.display = 'none';
-      document.getElementById('mp-room-input').disabled = false;
-      document.getElementById('mp-nick-input').disabled = false;
-      document.getElementById('mp-company-input').disabled = false;
-      if (!silent) showToast('경쟁 방에서 나왔고 경쟁업체 흔적을 정리했습니다.');
     }
 
     const REGIONS = {
@@ -1299,7 +1025,7 @@
 
     function getDepotIcon(depot) {
       const bg = getDepotColor(depot);
-      const comp = depot.ownerCompany || (mpRoomId ? (mpPlayersCache[depot.ownerId]?.company || '') : '');
+      const comp = depot.ownerCompany || getCompanyName() || '';
       const title = comp ? `${comp} · ${depot.name}` : depot.name;
       return L.divIcon({
         className: '',
@@ -1319,7 +1045,7 @@
         lat,
         lng,
         ownerId: ownerId || mpClientId,
-        ownerCompany: ownerCompany || (ownerId && ownerId !== mpClientId ? (mpPlayersCache[ownerId]?.company || '경쟁사') : getCompanyName())
+        ownerCompany: ownerCompany || getCompanyName() || ''
       };
       depot.marker = L.marker([lat, lng], { icon: getDepotIcon(depot), zIndexOffset: 400 }).addTo(map);
       depot.marker.on('click', ev => {
@@ -1498,7 +1224,7 @@
       if (isRouting || draftStopIds.length < 2) return showToast('정류장 2개 이상을 연결하세요.');
       const companyName = getCompanyName();
       if (mpRoomId && !companyName) {
-        document.getElementById('mp-company-input')?.focus();
+        document.getElementById('lb-company-input')?.focus();
         return showToast('회사 이름을 반드시 입력하세요.');
       }
       const regionKey = document.getElementById('route-region').value;
@@ -1540,8 +1266,7 @@
       routes.push(route);
       spawnBus(route);
       clearDraft();
-      mpPendingSnapshot = null;
-      renderRouteList(); updateUI(); saveToStorage(false);
+            renderRouteList(); updateUI(); saveToStorage(false);
       if (isMobileDevice()) toggleSheet(false);
       showToast(`[${REGIONS[regionKey].name}] ${route.name}번 노선 개통!`);
     }
@@ -1848,7 +1573,15 @@
         });
       });
       autoSaveTimer += dt;
-      if (autoSaveTimer >= 5.0) { autoSaveTimer = 0; saveToStorage(false); }
+      if (autoSaveTimer >= 5.0) {
+        autoSaveTimer = 0;
+        saveToStorage(false);
+        const nowMs = Date.now();
+        if (nowMs - lbLastAutoSubmit > 30000 && getMyTotalRevenue() > 0 && document.getElementById('lb-company-input')?.value.trim()) {
+          lbLastAutoSubmit = nowMs;
+          submitLeaderboardScore(true);
+        }
+      }
       requestAnimationFrame(tick);
     }
 
@@ -2020,13 +1753,14 @@
       }).join('');
     }
 
-    (function initNickInput() {
-      const inp = document.getElementById('mp-nick-input');
+    (function initLeaderboard() {
+      const inp = document.getElementById('lb-nick-input');
       const saved = localStorage.getItem('busline_nick_v1');
       if (inp && saved) inp.value = saved;
-      const cinp = document.getElementById('mp-company-input');
+      const cinp = document.getElementById('lb-company-input');
       const csaved = localStorage.getItem('busline_company_v1');
       if (cinp && csaved) cinp.value = csaved;
+      setTimeout(() => loadLeaderboard(false), 600);
     })();
     applyMobileLayout(true);
     if (!loadFromStorage(false)) seedDefaultMap();
