@@ -628,7 +628,7 @@
             </div>
             <div class="tut-card">
               <h4>🗺️ 지도 레이어 전환</h4>
-              <p>오른쪽 상단 버튼으로 <strong>구글 일반 · 위성 · Carto · 다크</strong> 지도를 언제든 바꿀 수 있습니다. 구글 타일이 막히면 Carto로 자동 전환됩니다.</p>
+              <p>오른쪽 상단 버튼으로 <strong>구글 일반 · 위성</strong> 지도를 언제든 바꿀 수 있습니다.</p>
             </div>
           </div>
         </div>
@@ -653,8 +653,6 @@
     <div id="layer-switcher">
       <button class="layer-btn active" data-layer="google" onclick="switchLayer('google', this)">구글 일반</button>
       <button class="layer-btn" data-layer="hybrid" onclick="switchLayer('hybrid', this)">위성</button>
-      <button class="layer-btn" data-layer="voyager" onclick="switchLayer('voyager', this)">Carto</button>
-      <button class="layer-btn" data-layer="dark" onclick="switchLayer('dark', this)">다크</button>
     </div>
     <div id="toast"></div>
     <div id="map"></div>
@@ -1265,9 +1263,7 @@
 
     const layerDefs = {
       google:  { label: '구글 일반', url: 'https://{s}.google.com/vt/lyrs=m&hl=ko&x={x}&y={y}&z={z}', opts: { maxZoom: 20, subdomains: ['mt0','mt1','mt2','mt3'] } },
-      hybrid:  { label: '구글 위성', url: 'https://{s}.google.com/vt/lyrs=y&hl=ko&x={x}&y={y}&z={z}', opts: { maxZoom: 20, subdomains: ['mt0','mt1','mt2','mt3'] } },
-      voyager: { label: 'Carto 일반', url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', opts: { maxZoom: 19 } },
-      dark:    { label: '다크 맵', url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', opts: { maxZoom: 19 } }
+      hybrid:  { label: '구글 위성', url: 'https://{s}.google.com/vt/lyrs=y&hl=ko&x={x}&y={y}&z={z}', opts: { maxZoom: 20, subdomains: ['mt0','mt1','mt2','mt3'] } }
     };
 
     let currentLayer = null, fallbackDone = false;
@@ -1279,11 +1275,6 @@
       const layer = L.tileLayer(def.url, def.opts);
       layer.on('tileerror', () => {
         errors++;
-        if (key.startsWith('google') && !fallbackDone && errors >= 3) {
-          fallbackDone = true;
-          switchLayer('voyager', document.querySelector('.layer-btn[data-layer="voyager"]'), true);
-          showToast('구글 타일이 차단되어 Carto 지도로 자동 전환했습니다.');
-        }
       });
       layer.on('tileload', () => { document.getElementById('layer-status').textContent = `${def.label} 활성`; });
       currentLayer = layer.addTo(map);
