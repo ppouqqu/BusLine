@@ -6,8 +6,6 @@
   <meta name="theme-color" content="#0f172a" />
   <title>BusLine - 모바일·PC 버스 노선 시뮬레이터</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif; -webkit-tap-highlight-color: transparent; }
     html, body { height: 100dvh; width: 100vw; overflow: hidden; background: #0f172a; color: #f1f5f9; }
@@ -344,23 +342,6 @@
         <button class="save-btn danger" onclick="resetStorage()">🗑️ 초기화</button>
       </div>
 
-      <div class="mp-bar" id="mp-section">
-        <div class="section-title" style="margin-bottom:2px; display:flex; justify-content:space-between; align-items:center;">
-          <span>🏆 글로벌 리더보드</span>
-          <span style="font-size:10px; color:#94a3b8; font-weight:600;">싱글플레이 · 기록 경쟁</span>
-        </div>
-        <div class="mp-row">
-          <input type="text" id="lb-nick-input" placeholder="닉네임 (예: ppouqqu)" maxlength="16" style="max-width:120px;" />
-          <input type="text" id="lb-company-input" placeholder="회사명 (예: 희망운수)" maxlength="18" />
-        </div>
-        <div class="mp-row">
-          <div class="mp-status" id="lb-status" style="flex:1;">리더보드 불러오는 중...</div>
-          <button class="mp-btn" id="lb-submit-btn" onclick="submitLeaderboardScore()">기록 등록</button>
-          <button class="mp-btn leave" id="lb-refresh-btn" onclick="loadLeaderboard(true)">새로고침</button>
-        </div>
-        <div class="mp-leaderboard" id="lb-list" style="display:flex; max-height:140px; overflow-y:auto;"></div>
-      </div>
-
       <div class="stats" id="stats-section">
         <div class="stat-box">
           <div class="stat-label">보유 자금</div>
@@ -406,6 +387,10 @@
           <div class="color-preview" id="color-preview" title="노선 색상 미리보기"></div>
         </div>
         <div class="form-row">
+          <select id="route-vehicle" onchange="updateVehiclePreview()"></select>
+        </div>
+        <div id="vehicle-preview" style="font-size:10.5px; color:#94a3b8; margin:-4px 0 8px 2px;"></div>
+        <div class="form-row">
           <select id="route-depot"><option value="">출고 차고지: 자동(가장 가까운 곳)</option></select>
         </div>
         <div class="form-row">
@@ -434,184 +419,6 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const STORAGE_KEY = 'busline_save_v1';
-
-    // ─────────────────────────────────────────────
-    // Firebase Realtime Database 설정 (본인 프로젝트 값으로 교체)
-    // ─────────────────────────────────────────────
-    const FIREBASE_CONFIG = {
-      apiKey: "AIzaSyAwXkeh9cOiHjWBFot04N1emmHwNUczsnE",
-      authDomain: "busline-89426.firebaseapp.com",
-      databaseURL: "https://busline-89426-default-rtdb.asia-southeast1.firebasedatabase.app",
-      projectId: "busline-89426",
-      storageBucket: "busline-89426.firebasestorage.app",
-      messagingSenderId: "161814777863",
-      appId: "1:161814777863:web:136bcbbacc1c1bb83e1aa2"
-    };
-
-    const lbClientId = (() => {
-      try {
-        let saved = localStorage.getItem('busline_lb_id_v1');
-        if (!saved) {
-          saved = 'u_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36).slice(-4);
-          localStorage.setItem('busline_lb_id_v1', saved);
-        }
-        return saved;
-      } catch (e) {
-        return 'u_' + Math.random().toString(36).slice(2, 10);
-      }
-    })();
-
-    const PLAYER_PALETTE = ['#38bdf8', '#f97316', '#a855f7', '#ec4899', '#eab308', '#14b8a6', '#ef4444'];
-    let lbDb = null;
-    let lbRef = null;
-    let lbLastAutoSubmit = 0;
-
-    // 호환용 더미 변수/함수 (싱글플레이 전용)
-    const mpRoomId = null;
-    const mpClientId = lbClientId;
-    function syncCompetitiveState() {}
-    function flushPendingMultiplayerSnapshot() {}
-    function getPlayerColor(id) {
-      const hash = String(id || lbClientId).split('').reduce((a, c) => a + c.charCodeAt(0), 0);
-      return PLAYER_PALETTE[hash % PLAYER_PALETTE.length];
-    }
-    function getOwnerLabel() { return getCompanyName() || '내 회사'; }
-
-    function getLbNickname() {
-      const inp = document.getElementById('lb-nick-input');
-      const saved = localStorage.getItem('busline_nick_v1') || '';
-      const raw = (inp?.value || saved || '').trim();
-      const nick = raw.slice(0, 16) || ('기사_' + lbClientId.slice(2, 6));
-      if (inp && !inp.value) inp.value = nick;
-      localStorage.setItem('busline_nick_v1', nick);
-      return nick;
-    }
-
-    function getCompanyName() {
-      const inp = document.getElementById('lb-company-input');
-      const saved = localStorage.getItem('busline_company_v1') || '';
-      const raw = (inp?.value || saved || '').trim();
-      const comp = raw.slice(0, 18);
-      if (comp) localStorage.setItem('busline_company_v1', comp);
-      return comp;
-    }
-
-    function isFirebaseConfigured() {
-      return FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith('YOUR_') &&
-             FIREBASE_CONFIG.databaseURL && !FIREBASE_CONFIG.databaseURL.includes('YOUR_PROJECT_ID');
-    }
-
-    function initFirebase() {
-      if (lbDb) return true;
-      if (!isFirebaseConfigured()) {
-        const st = document.getElementById('lb-status');
-        if (st) st.textContent = 'Firebase 설정 필요';
-        return false;
-      }
-      try {
-        if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
-        lbDb = firebase.database();
-        lbRef = lbDb.ref('leaderboard');
-        return true;
-      } catch (e) {
-        return false;
-      }
-    }
-
-    function getMyTotalRevenue() {
-      return routes.reduce((a, r) => a + (r.revenue || 0), 0);
-    }
-
-    function renderLeaderboard(dataObj) {
-      const listEl = document.getElementById('lb-list');
-      const st = document.getElementById('lb-status');
-      if (!listEl) return;
-
-      const entries = Object.entries(dataObj || {})
-        .filter(([, p]) => p && (p.company || p.name))
-        .sort((a, b) => (b[1].revenue || 0) - (a[1].revenue || 0) || (b[1].pax || 0) - (a[1].pax || 0))
-        .slice(0, 20);
-
-      if (!entries.length) {
-        listEl.innerHTML = '<div style="font-size:11px; color:#64748b; text-align:center; padding:6px 0;">아직 등록된 기록이 없습니다. 첫 번째로 등록해보세요!</div>';
-        if (st) { st.textContent = '등록된 기록 없음'; st.classList.remove('on'); }
-        return;
-      }
-
-      const myRankIdx = entries.findIndex(([id]) => id === lbClientId);
-      if (st) {
-        st.textContent = myRankIdx >= 0 ? `내 순위: ${myRankIdx + 1}위 / ${entries.length}개사` : `상위 ${entries.length}개사 표시 중`;
-        st.classList.add('on');
-      }
-
-      listEl.innerHTML = entries.map(([id, p], idx) => {
-        const revMan = Math.floor((p.revenue || 0) / 10000).toLocaleString();
-        const pax = (p.pax || 0).toLocaleString();
-        const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}위`;
-        const isMe = id === lbClientId;
-        const comp = p.company || p.name || '운수사';
-        const sub = p.name && p.company ? ` (${escapeHtml(p.name)})` : '';
-        return `<div class="mp-lb-row" style="${isMe ? 'background:rgba(56,189,248,0.12); border-radius:4px; padding:2px 4px;' : 'padding:2px 4px;'}">
-          <div class="mp-lb-left">
-            <span style="min-width:24px; font-weight:700;">${medal}</span>
-            <span class="mp-color-dot" style="background:${p.color || getPlayerColor(id)}"></span>
-            <span class="mp-lb-name" title="${escapeHtml(comp + sub)}">${escapeHtml(comp)}${isMe ? ' ★' : ''}</span>
-          </div>
-          <span class="mp-lb-val">${revMan}만 · ${pax}명</span>
-        </div>`;
-      }).join('');
-    }
-
-    async function loadLeaderboard(notify = false) {
-      if (!initFirebase()) return;
-      const st = document.getElementById('lb-status');
-      if (st) st.textContent = '리더보드 조회 중...';
-      try {
-        const snap = await lbRef.once('value');
-        renderLeaderboard(snap.val());
-        if (notify) showToast('리더보드를 새로고침했습니다.');
-      } catch (e) {
-        if (st) { st.textContent = '불러오기 실패 (네트워크·규칙 확인)'; st.classList.remove('on'); }
-        if (notify) showToast('리더보드 불러오기에 실패했습니다.');
-      }
-    }
-
-    async function submitLeaderboardScore(silent = false) {
-      if (!initFirebase()) {
-        if (!silent) showToast('Firebase 연결을 확인하세요.');
-        return;
-      }
-      const comp = getCompanyName();
-      if (!comp) {
-        if (!silent) {
-          document.getElementById('lb-company-input')?.focus();
-          showToast('회사 이름을 먼저 입력하세요.');
-        }
-        return;
-      }
-      const nick = getLbNickname();
-      const revenue = getMyTotalRevenue();
-      const totalBuses = routes.reduce((a, r) => a + r.buses.length, 0);
-      const payload = {
-        name: nick,
-        company: comp,
-        color: getPlayerColor(lbClientId),
-        revenue,
-        pax: totalPax,
-        routesCount: routes.length,
-        busesCount: totalBuses,
-        day: gameDay,
-        unlimited: !!unlimitedMoney,
-        updatedAt: Date.now()
-      };
-      try {
-        await lbRef.child(lbClientId).set(payload);
-        if (!silent) showToast(`[${comp}] 리더보드에 기록이 등록되었습니다!`);
-        await loadLeaderboard(false);
-      } catch (e) {
-        if (!silent) showToast('기록 등록에 실패했습니다. (Firebase 규칙 확인)');
-      }
-    }
 
     const REGIONS = {
       seoul: {
@@ -656,7 +463,41 @@
       }
     };
 
+    const BUS_MODELS = {
+      std_city:      { name: '일반 시내버스 (CNG)', short: '일반', cap: 40, speedMult: 1.00, costMult: 1.00, icon: '🚌' },
+      low_floor:     { name: '저상버스 (CNG)',      short: '저상', cap: 44, speedMult: 0.96, costMult: 1.25, icon: '♿' },
+      electric_low:  { name: '전기 저상버스',       short: '전기', cap: 45, speedMult: 1.00, costMult: 1.50, icon: '⚡' },
+      hydrogen_low:  { name: '수소 저상버스',       short: '수소', cap: 46, speedMult: 1.02, costMult: 1.75, icon: '💧' },
+      mini_county:   { name: '소형/중형 버스',      short: '소형', cap: 22, speedMult: 1.08, costMult: 0.65, icon: '🚐' },
+      express_coach: { name: '고급 광역/좌석버스',  short: '광역', cap: 45, speedMult: 1.22, costMult: 1.65, icon: '🚄' },
+      articulated:   { name: '굴절버스 (대용량)',   short: '굴절', cap: 72, speedMult: 0.88, costMult: 2.40, icon: '🚎' },
+      double_decker: { name: '2층 전기버스',       short: '2층',  cap: 70, speedMult: 0.92, costMult: 2.60, icon: ' double' }
+    };
+    BUS_MODELS.double_decker.icon = '🏢';
+
     const getSpec = (regionKey, typeKey) => REGIONS[regionKey].types[typeKey];
+    const getModel = (modelKey) => BUS_MODELS[modelKey] || BUS_MODELS.std_city;
+    const getBusCost = (regionKey, typeKey, modelKey) => Math.round(getSpec(regionKey, typeKey).cost * getModel(modelKey).costMult);
+
+    function populateVehicleSelect() {
+      const sel = document.getElementById('route-vehicle');
+      if (!sel) return;
+      sel.innerHTML = Object.entries(BUS_MODELS).map(([k, m]) =>
+        `<option value="${k}">${m.icon} ${m.name} (정원 ${m.cap}명)</option>`
+      ).join('');
+      updateVehiclePreview();
+    }
+
+    function updateVehiclePreview() {
+      const el = document.getElementById('vehicle-preview');
+      const rSel = document.getElementById('route-region');
+      const tSel = document.getElementById('route-type');
+      const vSel = document.getElementById('route-vehicle');
+      if (!el || !rSel || !tSel || !vSel || !tSel.value) return;
+      const m = getModel(vSel.value);
+      const costMan = Math.round(getBusCost(rSel.value, tSel.value, vSel.value) / 10000).toLocaleString();
+      el.textContent = `정원 ${m.cap}명 · 속도 ${(m.speedMult * 100).toFixed(0)}% · 출고비용 ${unlimitedMoney ? '무료' : costMan + '만 원'}`;
+    }
     const escapeHtml = str => String(str).replace(/[&<>"']/g, ch => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[ch]));
 
     function isMobileDevice() {
@@ -694,7 +535,7 @@
       const listSec = document.getElementById('route-list');
 
       if (!isMob) {
-        [saveSec, document.getElementById('mp-section'), statsSec, toolsSec, listSec].forEach(el => el?.classList.remove('mobile-tab-hidden'));
+        [saveSec, statsSec, toolsSec, listSec].forEach(el => el?.classList.remove('mobile-tab-hidden'));
         if (builderSec) {
           builderSec.classList.remove('mobile-tab-hidden');
           builderSec.style.display = mode === 'route' ? 'block' : 'none';
@@ -703,7 +544,6 @@
       }
 
       saveSec?.classList.toggle('mobile-tab-hidden', tab !== 'tools');
-      document.getElementById('mp-section')?.classList.toggle('mobile-tab-hidden', tab !== 'tools');
       statsSec?.classList.toggle('mobile-tab-hidden', tab !== 'tools');
       toolsSec?.classList.toggle('mobile-tab-hidden', tab !== 'tools');
       if (builderSec) {
@@ -735,6 +575,7 @@
       const regionKey = document.getElementById('route-region').value;
       const typeKey = document.getElementById('route-type').value;
       document.getElementById('color-preview').style.background = getSpec(regionKey, typeKey).color;
+      updateVehiclePreview();
     }
 
     const STOP_COST = 1000000, DEPOT_COST = 5000000;
@@ -785,6 +626,7 @@
     }
     switchLayer('google', document.querySelector('.layer-btn[data-layer="google"]'));
     updateBusTypeOptions();
+    populateVehicleSelect();
 
     let toastTimer = null;
     function showToast(msg) {
@@ -871,13 +713,13 @@
       const routesHtml = passingRoutes.length
         ? passingRoutes.map(r => {
             const spec = getSpec(r.regionKey, r.typeKey);
-            const ownerLabel = r.ownerCompany || getOwnerLabel(r.ownerId);
-            const ownerColor = getPlayerColor(r.ownerId || mpClientId);
-            return `<span class="route-badge" style="background:${spec.color}; border:1.5px solid ${ownerColor};" title="${escapeHtml(ownerLabel)} · ${REGIONS[r.regionKey].name} ${spec.name}">${escapeHtml(r.name)}${mpRoomId ? ` <small style="opacity:0.85;">(${escapeHtml(ownerLabel.split(' · ')[0])})</small>` : ''}</span>`;
+            const ownerLabel = '내 회사';
+            const ownerColor = spec.color;
+            return `<span class="route-badge" style="background:${spec.color};" title="${REGIONS[r.regionKey].name} ${spec.name}">${escapeHtml(r.name)}</span>`;
           }).join('')
         : `<span class="stop-popup-empty">경유 노선 없음</span>`;
 
-      const sharedLabel = mpRoomId ? '공용 정류장 · 경유 노선' : '경유 노선';
+      const sharedLabel = '경유 노선';
       const html = `
         <div class="stop-popup">
           <div class="stop-popup-label">정류장 이름 ${mpRoomId ? '<span style="color:#4ade80;">(타 사 공용 가능)</span>' : ''}</div>
@@ -1025,7 +867,7 @@
 
     function getDepotIcon(depot) {
       const bg = getDepotColor(depot);
-      const comp = depot.ownerCompany || getCompanyName() || '';
+      const comp = '';
       const title = comp ? `${comp} · ${depot.name}` : depot.name;
       return L.divIcon({
         className: '',
@@ -1044,8 +886,7 @@
         name: name || `차고지 ${id}`,
         lat,
         lng,
-        ownerId: ownerId || mpClientId,
-        ownerCompany: ownerCompany || getCompanyName() || ''
+        ownerId: 'local'
       };
       depot.marker = L.marker([lat, lng], { icon: getDepotIcon(depot), zIndexOffset: 400 }).addTo(map);
       depot.marker.on('click', ev => {
@@ -1222,17 +1063,14 @@
 
     async function createRoute() {
       if (isRouting || draftStopIds.length < 2) return showToast('정류장 2개 이상을 연결하세요.');
-      const companyName = getCompanyName();
-      if (mpRoomId && !companyName) {
-        document.getElementById('lb-company-input')?.focus();
-        return showToast('회사 이름을 반드시 입력하세요.');
-      }
       const regionKey = document.getElementById('route-region').value;
       const typeKey = document.getElementById('route-type').value;
+      const vehicleModel = document.getElementById('route-vehicle')?.value || 'std_city';
       const headwayMin = Number(document.getElementById('route-headway').value) || 15;
       const spec = getSpec(regionKey, typeKey);
-      if (!canAfford(spec.cost)) return showToast('자금이 부족합니다.');
-      spendMoney(spec.cost);
+      const busCost = getBusCost(regionKey, typeKey, vehicleModel);
+      if (!canAfford(busCost)) return showToast('자금이 부족합니다.');
+      spendMoney(busCost);
 
       const selId = document.getElementById('route-depot').value;
       const firstStop = stops.find(s => Number(s.id) === Number(draftStopIds[0]));
@@ -1249,10 +1087,8 @@
 
       const route = buildRouteObject({
         id: routeSeq++,
-        ownerId: mpClientId,
-        ownerCompany: companyName,
         name: document.getElementById('route-name').value.trim() || `${routeSeq - 1}번`,
-        regionKey, typeKey,
+        regionKey, typeKey, vehicleModel,
         depotId: depot ? depot.id : null,
         depotName: depot ? depot.name : '즉시 출고',
         deadheadCoords,
@@ -1275,15 +1111,15 @@
       const spec = getSpec(data.regionKey, data.typeKey);
       const segments = data.segmentCoords.map(buildPathMetrics);
       const deadheadPath = data.deadheadCoords ? buildPathMetrics(data.deadheadCoords) : null;
-      const isMine = !mpRoomId || !data.ownerId || data.ownerId === mpClientId;
-      const lineColor = isMine ? spec.color : (getPlayerColor(data.ownerId) || spec.color);
+      const isMine = true;
+      const lineColor = spec.color;
       const polyline = L.polyline(data.segmentCoords.flat(), {
         color: lineColor,
         weight: isMine ? 5 : 4,
         opacity: isMine ? 0.9 : 0.85,
         dashArray: isMine ? null : '8, 6'
       }).addTo(map);
-      const ownerLabel = data.ownerCompany || getOwnerLabel(data.ownerId);
+      const ownerLabel = '내 회사';
       polyline.bindTooltip(`${escapeHtml(ownerLabel)} · ${escapeHtml(data.name)}`, { sticky: true });
       const startAbsMin = (gameDay - 1) * 1440 + gameMinute;
       return { ...data, headwayTimer: data.headwayTimer || 0, nextDispatchMin: data.nextDispatchMin ?? startAbsMin, segments, deadheadPath, polyline, buses: [] };
@@ -1344,7 +1180,6 @@
     function redispatchAllBuses(routeId) {
       const route = routes.find(r => r.id === routeId);
       if (!route || !route.buses.length || !route.segments.length) return;
-      if (!isMyRoute(route)) return showToast('다른 운수사의 노선은 재배차할 수 없습니다.');
       const n = route.buses.length;
       const startStop = stops.find(s => s.id === route.stopIds[0]);
       const useDh = !!(route.deadheadPath && route.deadheadPath.totalDist > 15);
@@ -1377,28 +1212,26 @@
       showToast(`${route.name}번 ${n}대 기점 순차 재배차 시작 (${getRouteHeadway(route)}게임분 간격)!`);
     }
 
-    function addBusToRoute(routeId, silent = false) {
+    function addBusToRoute(routeId, silent = false, modelKey = null) {
       const route = routes.find(r => r.id === routeId);
       if (!route) return false;
-      if (!isMyRoute(route)) { if (!silent) showToast('다른 운수사의 노선에는 증차할 수 없습니다.'); return false; }
-      const spec = getSpec(route.regionKey, route.typeKey);
-      if (!canAfford(spec.cost)) {
+      const selEl = document.getElementById(`add-bus-model-${routeId}`);
+      const chosenModel = modelKey || selEl?.value || route.vehicleModel || 'std_city';
+      const cost = getBusCost(route.regionKey, route.typeKey, chosenModel);
+      if (!canAfford(cost)) {
         if (!silent) showToast('자금이 부족합니다.');
         return false;
       }
-      spendMoney(spec.cost);
-      spawnBus(route); renderRouteList(); updateUI(); saveToStorage(false);
-      if (!silent) showToast(`${route.name}번 버스 1대 출고!`);
+      spendMoney(cost);
+      spawnBus(route, { modelKey: chosenModel }); renderRouteList(); updateUI(); saveToStorage(false);
+      if (!silent) showToast(`${route.name}번 [${getModel(chosenModel).name}] 1대 출고!`);
       return true;
     }
 
-    function isMyRoute(route) {
-      return !mpRoomId || !route.ownerId || route.ownerId === mpClientId;
-    }
+    function isMyRoute() { return true; }
     function deleteRoute(routeId) {
       const i = routes.findIndex(r => r.id === routeId);
       if (i === -1) return;
-      if (!isMyRoute(routes[i])) return showToast('다른 운수사의 노선은 폐선할 수 없습니다.');
       map.removeLayer(routes[i].polyline);
       routes[i].buses.forEach(b => map.removeLayer(b.marker));
       routes.splice(i, 1);
@@ -1411,17 +1244,20 @@
 
     function spawnBus(route, preset = null) {
       const spec = getSpec(route.regionKey, route.typeKey);
+      const modelKey = preset?.modelKey || route.vehicleModel || 'std_city';
+      const model = getModel(modelKey);
       const isPending = preset?.state === 'pending';
-      const useDh = isPending ? false : (preset ? preset.state === 'deadhead' : (route.deadheadPath && route.deadheadPath.totalDist > 15));
+      const useDh = isPending ? false : (preset?.state ? preset.state === 'deadhead' : (route.deadheadPath && route.deadheadPath.totalDist > 15));
       const startStop = stops.find(s => s.id === route.stopIds[0]);
       const busIndex = route.buses.length;
       const initPos = useDh && route.deadheadPath
         ? getPointAtDistance(route.deadheadPath, preset?.distMoved || 0)
         : [startStop.lat, startStop.lng];
-      const icon = L.divIcon({ className: '', html: `<div class="bus-marker ${useDh ? 'deadhead' : ''}" id="bus-el-${route.id}-${busIndex}" style="background:${spec.color};${isPending ? 'opacity:0;' : ''}">${useDh ? '회송 ' + escapeHtml(route.name) : escapeHtml(route.name)}</div>`, iconSize: [0, 0] });
+      const icon = L.divIcon({ className: '', html: `<div class="bus-marker ${useDh ? 'deadhead' : ''}" id="bus-el-${route.id}-${busIndex}" title="${escapeHtml(model.name)}" style="background:${spec.color};${isPending ? 'opacity:0;' : ''}">${useDh ? '회송 ' + escapeHtml(route.name) : model.icon + ' ' + escapeHtml(route.name)}</div>`, iconSize: [0, 0] });
       const marker = L.marker(initPos, { icon, zIndexOffset: 500 }).addTo(map);
       route.buses.push({
         busIndex,
+        modelKey,
         state: isPending ? 'pending' : (useDh ? 'deadhead' : 'service'),
         idx: preset?.idx ?? 0,
         dir: preset?.dir ?? 1,
@@ -1439,11 +1275,11 @@
           stops: stops.map(s => ({ id: s.id, name: s.name, lat: s.lat, lng: s.lng, waiting: s.waiting })),
           depots: depots.map(d => ({ id: d.id, name: d.name, lat: d.lat, lng: d.lng })),
           routes: routes.map(r => ({
-            id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey,
+            id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey, vehicleModel: r.vehicleModel || 'std_city',
             depotId: r.depotId, depotName: r.depotName, deadheadCoords: r.deadheadCoords,
             stopIds: r.stopIds, segmentCoords: r.segmentCoords, headwayMin: r.headwayMin,
             autoDispatch: r.autoDispatch, dispatchTimer: r.dispatchTimer, headwayTimer: r.headwayTimer || 0, nextDispatchMin: r.nextDispatchMin, revenue: r.revenue,
-            buses: r.buses.map(b => ({ state: b.state, idx: b.idx, dir: b.dir, distMoved: b.distMoved, passengers: b.passengers }))
+            buses: r.buses.map(b => ({ modelKey: b.modelKey || r.vehicleModel || 'std_city', state: b.state, idx: b.idx, dir: b.dir, distMoved: b.distMoved, passengers: b.passengers }))
           }))
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -1468,7 +1304,7 @@
         (data.depots || []).forEach(d => addDepot(d.lat, d.lng, d.name, true, d.id));
         (data.routes || []).forEach(r => {
           const route = buildRouteObject({
-            id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey,
+            id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey, vehicleModel: r.vehicleModel || 'std_city',
             depotId: r.depotId ?? null, depotName: r.depotName || '즉시 출고',
             deadheadCoords: r.deadheadCoords || null, stopIds: r.stopIds || [],
             segmentCoords: r.segmentCoords || [], headwayMin: r.headwayMin || 15,
@@ -1537,8 +1373,10 @@
         }
         route.buses.forEach(bus => {
           if (bus.state === 'pending') return;
+          const busModel = getModel(bus.modelKey || route.vehicleModel);
+          const busMps = mps * busModel.speedMult;
           if (bus.state === 'deadhead' && route.deadheadPath) {
-            bus.distMoved += mps * 4 * dt;
+            bus.distMoved += busMps * 4 * dt;
             if (bus.distMoved >= route.deadheadPath.totalDist) {
               bus.distMoved = 0; bus.state = 'service';
               const el = document.getElementById(`bus-el-${route.id}-${bus.busIndex}`);
@@ -1550,13 +1388,13 @@
           }
           const seg = route.segments[bus.dir === 1 ? bus.idx : bus.idx - 1];
           if (!seg) return;
-          bus.distMoved += mps * 4 * dt;
+          bus.distMoved += busMps * 4 * dt;
           if (bus.distMoved >= seg.totalDist) {
             bus.distMoved = 0; bus.idx += bus.dir;
             const s = stops.find(x => x.id === route.stopIds[bus.idx]);
             if (s) {
               bus.passengers = Math.max(0, bus.passengers - Math.floor(bus.passengers * (0.4 + Math.random() * 0.4)));
-              const board = Math.min(s.waiting, spec.cap - bus.passengers);
+              const board = Math.min(s.waiting, busModel.cap - bus.passengers);
               s.waiting -= board; bus.passengers += board;
               const earned = board * spec.fare;
               if (!unlimitedMoney) money += earned;
@@ -1573,15 +1411,7 @@
         });
       });
       autoSaveTimer += dt;
-      if (autoSaveTimer >= 5.0) {
-        autoSaveTimer = 0;
-        saveToStorage(false);
-        const nowMs = Date.now();
-        if (nowMs - lbLastAutoSubmit > 30000 && getMyTotalRevenue() > 0 && document.getElementById('lb-company-input')?.value.trim()) {
-          lbLastAutoSubmit = nowMs;
-          submitLeaderboardScore(true);
-        }
-      }
+      if (autoSaveTimer >= 5.0) { autoSaveTimer = 0; saveToStorage(false); }
       requestAnimationFrame(tick);
     }
 
@@ -1696,13 +1526,13 @@
         const rName = REGIONS[r.regionKey].name;
         const km = (r.segments.reduce((a, s) => a + s.totalDist, 0) / 1000).toFixed(1);
         const mine = isMyRoute(r);
-        const ownerText = r.ownerCompany || getOwnerLabel(r.ownerId);
-        return `<div class="route-card ${mine ? '' : 'rival'}" style="border-left-color:${mine ? spec.color : getPlayerColor(r.ownerId)}">
+        const ownerText = '내 회사';
+        return `<div class="route-card ${mine ? '' : 'rival'}" style="border-left-color:${spec.color}">
           <div class="route-card-header">
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
               <span class="route-badge" style="background:${spec.color}">${escapeHtml(r.name)}</span>
               <span style="font-size:11px;">${rName} ${spec.name}</span>
-              <span class="route-owner-tag" style="border-color:${getPlayerColor(r.ownerId)}">🏢 ${escapeHtml(ownerText)}</span>
+              
             </div>
             <button class="btn-danger ${mine ? '' : 'btn-disabled-owner'}" onclick="deleteRoute(${r.id})">폐선</button>
           </div>
@@ -1724,8 +1554,16 @@
               <span class="dispatch-val">분</span>
             </div>
           </div>
+          <div class="form-row" style="margin:6px 0 4px;">
+            <select id="add-bus-model-${r.id}" style="padding:5px 7px; font-size:11px;">
+              ${Object.entries(BUS_MODELS).map(([k, m]) => {
+                const cMan = Math.round(getBusCost(r.regionKey, r.typeKey, k) / 10000).toLocaleString();
+                return `<option value="${k}" ${(r.vehicleModel || 'std_city') === k ? 'selected' : ''}>${m.icon} ${m.short} (${m.cap}명 · ${unlimitedMoney ? '무료' : cMan + '만'})</option>`;
+              }).join('')}
+            </select>
+          </div>
           <div class="route-actions">
-            <button class="btn-add-bus" onclick="addBusToRoute(${r.id})">+ 증차 (${unlimitedMoney ? '무료' : (spec.cost/10000).toLocaleString() + '만'})</button>
+            <button class="btn-add-bus" onclick="addBusToRoute(${r.id})">+ 선택 차종 증차</button>
             <button class="btn-auto-dispatch ${r.autoDispatch ? 'on' : ''}" onclick="toggleAutoDispatch(${r.id})">${r.autoDispatch ? '자동배차 ON' : '자동배차 OFF'}</button>
           </div>
           <button class="btn-redispatch" onclick="redispatchAllBuses(${r.id})">🔄 ${r.buses.length}대 전체 재배차</button>
@@ -1753,15 +1591,7 @@
       }).join('');
     }
 
-    (function initLeaderboard() {
-      const inp = document.getElementById('lb-nick-input');
-      const saved = localStorage.getItem('busline_nick_v1');
-      if (inp && saved) inp.value = saved;
-      const cinp = document.getElementById('lb-company-input');
-      const csaved = localStorage.getItem('busline_company_v1');
-      if (cinp && csaved) cinp.value = csaved;
-      setTimeout(() => loadLeaderboard(false), 600);
-    })();
+
     applyMobileLayout(true);
     if (!loadFromStorage(false)) seedDefaultMap();
     requestAnimationFrame(tick);
