@@ -381,6 +381,78 @@
       display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
       font-size: 11.5px; color: #94a3b8;
     }
+
+
+    .company-brand-box {
+      background: #0f172a; border: 1px solid #334155; border-radius: 12px;
+      padding: 12px 14px; margin: 10px 22px 0; display: flex; flex-direction: column; gap: 10px;
+    }
+    @media (max-width: 640px) { .company-brand-box { margin: 10px 16px 0; } }
+    .company-brand-top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .company-brand-top label { font-size: 11.5px; font-weight: 700; color: #cbd5e1; white-space: nowrap; }
+    .company-brand-top input[type="text"] {
+      flex: 1; min-width: 180px; background: #1e293b; border: 1px solid #475569;
+      color: #f8fafc; border-radius: 8px; padding: 7px 10px; font-size: 12.5px;
+    }
+    .company-color-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .color-swatch {
+      width: 26px; height: 26px; border-radius: 999px; border: 2px solid transparent;
+      cursor: pointer; padding: 0; transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .color-swatch.active { border-color: #ffffff; transform: scale(1.15); box-shadow: 0 0 0 2px #0ea5e9; }
+    .company-preview-pill {
+      margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800;
+      color: #fff; border: 1.5px solid rgba(255,255,255,0.45);
+    }
+
+    .lobby-stats-strip {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+      padding: 10px 22px; background: #0b1220; border-bottom: 1px solid #1e293b; flex-shrink: 0;
+    }
+    @media (max-width: 640px) {
+      .lobby-stats-strip { grid-template-columns: repeat(2, 1fr); padding: 10px 16px; }
+    }
+    .lobby-stat-item {
+      background: #111827; border: 1px solid #1e293b; border-radius: 10px; padding: 8px 10px;
+    }
+    .lobby-stat-label { font-size: 10px; color: #64748b; font-weight: 700; }
+    .lobby-stat-val { font-size: 13.5px; color: #f8fafc; font-weight: 800; margin-top: 2px; }
+    .lobby-stat-val.accent { color: #38bdf8; }
+    .lobby-stat-val.money { color: #4ade80; }
+    .city-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    @media (max-width: 640px) { .city-grid { grid-template-columns: 1fr; } }
+    .city-btn {
+      background: #1e293b; border: 1px solid #334155; border-radius: 10px;
+      padding: 10px 12px; text-align: left; color: #f8fafc; cursor: pointer;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .city-btn:hover { border-color: #38bdf8; background: #243247; }
+    .city-btn small { display: block; font-size: 11px; color: #94a3b8; font-weight: 400; margin-top: 2px; }
+    .city-badge {
+      font-size: 10px; font-weight: 800; padding: 3px 7px; border-radius: 999px;
+      color: #fff; white-space: nowrap;
+    }
+    .lobby-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .lobby-table th, .lobby-table td {
+      padding: 7px 8px; border-bottom: 1px solid #1e293b; text-align: left;
+    }
+    .lobby-table th { color: #94a3b8; font-size: 11px; font-weight: 700; background: #0f172a; }
+    .lobby-table td { color: #e2e8f0; }
+    .mission-list { display: flex; flex-direction: column; gap: 8px; }
+    .mission-item {
+      background: #1e293b; border: 1px solid #334155; border-radius: 10px;
+      padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .mission-item.done { border-color: #10b981; background: rgba(16, 185, 129, 0.08); }
+    .mission-item h4 { font-size: 12.5px; color: #f8fafc; }
+    .mission-item p { font-size: 11.5px; color: #94a3b8; margin-top: 2px; }
+    .mission-badge {
+      font-size: 10.5px; font-weight: 800; padding: 4px 8px; border-radius: 999px;
+      background: #334155; color: #cbd5e1; white-space: nowrap;
+    }
+    .mission-item.done .mission-badge { background: #10b981; color: #052e16; }
+
     .btn-open-lobby {
       background: #1e3a5f; color: #bae6fd; border: 1px solid #0284c7;
       padding: 6px 9px; border-radius: 8px; font-size: 11px; font-weight: 700; white-space: nowrap;
@@ -403,9 +475,49 @@
         </div>
       </div>
 
+      <div class="company-brand-box">
+        <div class="company-brand-top">
+          <label for="lb-company-input">🏢 회사명</label>
+          <input type="text" id="lb-company-input" maxlength="24" placeholder="예: 희망운수, (주)구평, 대연고속" oninput="onCompanyBrandChange()" />
+          <span class="company-preview-pill" id="company-brand-preview" style="background:#38bdf8;">🚌 내 회사</span>
+        </div>
+        <div class="company-color-row">
+          <span style="font-size:11.5px; font-weight:700; color:#94a3b8; margin-right:2px;">🎨 회사 색상</span>
+          <button type="button" class="color-swatch" data-color="#38bdf8" style="background:#38bdf8;" onclick="selectCompanyColor('#38bdf8')"></button>
+          <button type="button" class="color-swatch" data-color="#0284c7" style="background:#0284c7;" onclick="selectCompanyColor('#0284c7')"></button>
+          <button type="button" class="color-swatch" data-color="#10b981" style="background:#10b981;" onclick="selectCompanyColor('#10b981')"></button>
+          <button type="button" class="color-swatch" data-color="#f59e0b" style="background:#f59e0b;" onclick="selectCompanyColor('#f59e0b')"></button>
+          <button type="button" class="color-swatch" data-color="#ef4444" style="background:#ef4444;" onclick="selectCompanyColor('#ef4444')"></button>
+          <button type="button" class="color-swatch" data-color="#a855f7" style="background:#a855f7;" onclick="selectCompanyColor('#a855f7')"></button>
+          <button type="button" class="color-swatch" data-color="#ec4899" style="background:#ec4899;" onclick="selectCompanyColor('#ec4899')"></button>
+          <input type="color" id="lb-company-color" value="#38bdf8" title="직접 색상 선택" oninput="selectCompanyColor(this.value)" style="width:34px; height:26px; padding:0; border:none; background:transparent; cursor:pointer;" />
+        </div>
+      </div>
+
+      <div class="lobby-stats-strip">
+        <div class="lobby-stat-item">
+          <div class="lobby-stat-label">보유 자금</div>
+          <div class="lobby-stat-val money" id="lb-stat-money">5,000만 원</div>
+        </div>
+        <div class="lobby-stat-item">
+          <div class="lobby-stat-label">정류장 / 차고지</div>
+          <div class="lobby-stat-val" id="lb-stat-infra">0 / 0</div>
+        </div>
+        <div class="lobby-stat-item">
+          <div class="lobby-stat-label">노선 / 운행 버스</div>
+          <div class="lobby-stat-val accent" id="lb-stat-fleet">0 / 0</div>
+        </div>
+        <div class="lobby-stat-item">
+          <div class="lobby-stat-label">누적 승객 / 시각</div>
+          <div class="lobby-stat-val" id="lb-stat-pax">0명 · D1</div>
+        </div>
+      </div>
+
       <div class="lobby-tabs">
         <button class="lobby-tab-btn active" onclick="switchLobbyTab('tutorial', this)">📖 빠른 튜토리얼</button>
-        <button class="lobby-tab-btn" onclick="switchLobbyTab('tips', this)">🚌 차종·요금 팁</button>
+        <button class="lobby-tab-btn" onclick="switchLobbyTab('cities', this)">🗺️ 추천 시작지</button>
+        <button class="lobby-tab-btn" onclick="switchLobbyTab('tips', this)">🚌 차종·요금 도감</button>
+        <button class="lobby-tab-btn" onclick="switchLobbyTab('missions', this)">🎯 플레이 미션</button>
         <button class="lobby-tab-btn" onclick="switchLobbyTab('controls', this)">☁️ 저장·조작 안내</button>
       </div>
 
@@ -434,25 +546,67 @@
           </div>
         </div>
 
-        <div class="lobby-panel" id="lobby-panel-tips">
-          <div class="tut-grid">
-            <div class="tut-card">
-              <h4>🗺️ 지역별 노선 색상 & 요금</h4>
-              <p><strong>서울</strong>(간선·지선·순환·마을·광역), <strong>경기도</strong>(일반·마을·좌석·직행좌석·순환), <strong>인천</strong>(간선·지선·순환·좌석·급행간선·광역), <strong>부산</strong>(일반·좌석·급행·마을)의 요금과 색상이 적용됩니다.</p>
-            </div>
-            <div class="tut-card">
-              <h4>🚌 차종별 특징</h4>
-              <p><strong>소형</strong>은 저렴하고 빠르며, <strong>저상·전기·수소</strong>는 정원이 넉넉합니다. 대량 수요 구간에는 <strong>굴절버스(72명)</strong>나 <strong>2층 전기버스(70명)</strong>, 장거리 노선에는 <strong>광역/좌석(속도 122%)</strong>을 추천합니다.</p>
-            </div>
-            <div class="tut-card">
-              <h4>⏩ 배속 & 게임 시각</h4>
-              <p>하루 1440분(00:00~23:59) 기준으로 <strong>1x ~ 50x</strong> 배속을 지원합니다. 승객은 배차간격이 길수록 정류장에 더 많이 쌓이므로 적절한 증차가 핵심입니다.</p>
-            </div>
-            <div class="tut-card">
-              <h4>∞ 무제한 모드</h4>
-              <p>자금 걱정 없이 실제 도시 노선망을 마음껏 그려보고 싶다면 상단의 <strong>∞ 무제한</strong> 버튼을 켜세요. 정류장·차고지·차량 출고 비용이 모두 무료가 됩니다.</p>
-            </div>
+        <div class="lobby-panel" id="lobby-panel-cities">
+          <p style="font-size:12px; color:#94a3b8;">원하는 지역으로 바로 지도를 이동하고 로비를 닫습니다. 이동 후 <strong>OSM 정류장 일괄 불러오기</strong>를 누르면 실제 정류장으로 바로 시작할 수 있어요.</p>
+          <div class="city-grid">
+            <button class="city-btn" onclick="jumpToCity(37.5610, 126.9780, 14, 'seoul')">
+              <div><strong>서울 시청 · 서울역 · 명동</strong><small>도심 간선·순환·광역 환승 중심지</small></div>
+              <span class="city-badge" style="background:#386DE8;">서울</span>
+            </button>
+            <button class="city-btn" onclick="jumpToCity(37.4979, 127.0276, 14, 'seoul')">
+              <div><strong>강남역 · 테헤란로</strong><small>고수요 광역·간선 노선 밀집 구간</small></div>
+              <span class="city-badge" style="background:#E60012;">서울</span>
+            </button>
+            <button class="city-btn" onclick="jumpToCity(37.5950, 127.1430, 14, 'gyeonggi')">
+              <div><strong>구리역 · 돌다리 · 남양시장</strong><small>시내·마을·서울 연계 노선 구성</small></div>
+              <span class="city-badge" style="background:#00A098;">경기</span>
+            </button>
+            <button class="city-btn" onclick="jumpToCity(37.2660, 127.0005, 14, 'gyeonggi')">
+              <div><strong>수원역 · 팔달문</strong><small>경기 남부 최대 환승 거점</small></div>
+              <span class="city-badge" style="background:#0068B7;">경기</span>
+            </button>
+            <button class="city-btn" onclick="jumpToCity(37.4895, 126.7245, 14, 'incheon')">
+              <div><strong>인천 부평역</strong><small>간선·지선·급행간선 연결 추천</small></div>
+              <span class="city-badge" style="background:#8D358F;">인천</span>
+            </button>
+            <button class="city-btn" onclick="jumpToCity(35.1578, 129.0591, 14, 'busan')">
+              <div><strong>부산 서면역</strong><small>일반·좌석·급행버스 중심 교차로</small></div>
+              <span class="city-badge" style="background:#0052A4;">부산</span>
+            </button>
           </div>
+        </div>
+
+        <div class="lobby-panel" id="lobby-panel-tips">
+          <div style="overflow-x:auto; border:1px solid #1e293b; border-radius:10px;">
+            <table class="lobby-table">
+              <thead>
+                <tr>
+                  <th>차종</th>
+                  <th>정원</th>
+                  <th>속도 배율</th>
+                  <th>비용 배율</th>
+                  <th>추천 용도</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>🚌 일반 시내버스 (CNG)</td><td>40명</td><td>100%</td><td>1.00x</td><td>기본 밸런스</td></tr>
+                <tr><td>♿ 저상버스 (CNG)</td><td>44명</td><td>96%</td><td>1.25x</td><td>도심 중단거리</td></tr>
+                <tr><td>⚡ 전기 저상버스</td><td>45명</td><td>100%</td><td>1.50x</td><td>고수요 간선</td></tr>
+                <tr><td>💧 수소 저상버스</td><td>46명</td><td>102%</td><td>1.75x</td><td>장거리·간선</td></tr>
+                <tr><td>🚐 소형/중형 버스</td><td>22명</td><td>108%</td><td>0.65x</td><td>마을·저수요</td></tr>
+                <tr><td>🚄 고급 광역/좌석버스</td><td>45명</td><td>122%</td><td>1.65x</td><td>광역·급행</td></tr>
+                <tr><td>🚎 굴절버스 (대용량)</td><td>72명</td><td>88%</td><td>2.40x</td><td>초고수요 핵심축</td></tr>
+                <tr><td>🏢 2층 전기버스</td><td>70명</td><td>92%</td><td>2.60x</td><td>광역 대용량</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="lobby-tip-box">
+            🗺️ <strong>지역별 기본 요금:</strong> 서울(1,200~3,000원) · 경기도(1,350~3,050원) · 인천(1,200~3,000원) · 부산(1,480~2,100원)
+          </div>
+        </div>
+
+        <div class="lobby-panel" id="lobby-panel-missions">
+          <div class="mission-list" id="lobby-mission-list"></div>
         </div>
 
         <div class="lobby-panel" id="lobby-panel-controls">
@@ -750,10 +904,62 @@
       const hash = String(id || fbSaveId).split('').reduce((a, c) => a + c.charCodeAt(0), 0);
       return PLAYER_PALETTE[hash % PLAYER_PALETTE.length];
     }
+    const COMPANY_NAME_KEY = 'busline_company_v1';
+    const COMPANY_COLOR_KEY = 'busline_company_color_v1';
     function getCompanyName() {
-      return (localStorage.getItem('busline_company_v1') || '').trim();
+      return (localStorage.getItem(COMPANY_NAME_KEY) || '').trim();
+    }
+    function getCompanyColor() {
+      return localStorage.getItem(COMPANY_COLOR_KEY) || '#38bdf8';
     }
     function getOwnerLabel() { return getCompanyName() || '내 회사'; }
+    function syncCompanyBrandUI() {
+      const name = getCompanyName();
+      const color = getCompanyColor();
+      const inp = document.getElementById('lb-company-input');
+      const cp = document.getElementById('lb-company-color');
+      const prev = document.getElementById('company-brand-preview');
+      if (inp && inp.value !== name) inp.value = name;
+      if (cp) cp.value = color;
+      if (prev) {
+        prev.textContent = `🚌 ${name || '내 회사'}`;
+        prev.style.background = color;
+      }
+      document.querySelectorAll('.color-swatch').forEach(btn => {
+        btn.classList.toggle('active', (btn.dataset.color || '').toLowerCase() === color.toLowerCase());
+      });
+    }
+    function applyCompanyBrandToMap() {
+      const color = getCompanyColor();
+      depots.forEach(d => {
+        if (!d.ownerId || d.ownerId === mpClientId) {
+          d.ownerCompany = getCompanyName();
+          if (d.marker) d.marker.setIcon(getDepotIcon(d));
+        }
+      });
+      routes.forEach(r => {
+        if (!r.ownerId || r.ownerId === mpClientId) {
+          r.ownerCompany = getCompanyName();
+          const spec = getSpec(r.regionKey, r.typeKey);
+          if (r.polyline) r.polyline.setStyle({ color: color || spec.color });
+        }
+      });
+      renderRouteList();
+    }
+    function selectCompanyColor(hex) {
+      if (!hex) return;
+      try { localStorage.setItem(COMPANY_COLOR_KEY, hex); } catch (_) {}
+      syncCompanyBrandUI();
+      applyCompanyBrandToMap();
+      saveToStorage(false);
+    }
+    function onCompanyBrandChange() {
+      const inp = document.getElementById('lb-company-input');
+      const val = (inp ? inp.value : '').trim();
+      try { localStorage.setItem(COMPANY_NAME_KEY, val); } catch (_) {}
+      syncCompanyBrandUI();
+      applyCompanyBrandToMap();
+    }
 
     function isFirebaseConfigured() {
       return FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith('YOUR_') &&
@@ -1319,7 +1525,7 @@
     }
 
     function getDepotColor(depot) {
-      if (!mpRoomId && (!depot.ownerId || depot.ownerId === mpClientId)) return '#f59e0b';
+      if (!mpRoomId && (!depot.ownerId || depot.ownerId === mpClientId)) return getCompanyColor();
       return getPlayerColor(depot.ownerId || mpClientId);
     }
 
@@ -1581,7 +1787,7 @@
       const segments = data.segmentCoords.map(buildPathMetrics);
       const deadheadPath = data.deadheadCoords ? buildPathMetrics(data.deadheadCoords) : null;
       const isMine = !mpRoomId || !data.ownerId || data.ownerId === mpClientId;
-      const lineColor = isMine ? spec.color : (getPlayerColor(data.ownerId) || spec.color);
+      const lineColor = isMine ? (getCompanyColor() || spec.color) : (getPlayerColor(data.ownerId) || spec.color);
       const polyline = L.polyline(data.segmentCoords.flat(), {
         color: lineColor,
         weight: isMine ? 5 : 4,
@@ -2079,9 +2285,51 @@
 
 
     const LOBBY_SKIP_KEY = 'busline_skip_lobby_v1';
+    function updateLobbyDashboard() {
+      const totalBuses = routes.reduce((a, r) => a + r.buses.length, 0);
+      const totalRev = routes.reduce((a, r) => a + (r.revenue || 0), 0);
+      const moneyEl = document.getElementById('lb-stat-money');
+      if (moneyEl) moneyEl.textContent = unlimitedMoney ? '∞ 무제한' : `${Math.floor(money / 10000).toLocaleString()}만 원`;
+      const infraEl = document.getElementById('lb-stat-infra');
+      if (infraEl) infraEl.textContent = `${stops.length} / ${depots.length}`;
+      const fleetEl = document.getElementById('lb-stat-fleet');
+      if (fleetEl) fleetEl.textContent = `${routes.length} / ${totalBuses}`;
+      const paxEl = document.getElementById('lb-stat-pax');
+      if (paxEl) paxEl.textContent = `${totalPax.toLocaleString()}명 · D${gameDay}`;
+
+      const ml = document.getElementById('lobby-mission-list');
+      if (ml) {
+        const missions = [
+          { title: '첫 노선 개통', desc: '정류장 2개 이상을 이어 첫 노선을 운행하세요.', cur: routes.length, goal: 1, unit: '개' },
+          { title: '동네 정류장 네트워크', desc: '정류장을 10개 이상 확보하세요.', cur: stops.length, goal: 10, unit: '개' },
+          { title: '버스 회사 성장', desc: '운행 중인 버스를 5대 이상 투입하세요.', cur: totalBuses, goal: 5, unit: '대' },
+          { title: '시민의 발', desc: '누적 탑승객 100명을 달성하세요.', cur: totalPax, goal: 100, unit: '명' },
+          { title: '첫 수익 1,000만 원', desc: '노선 누적 수익 1,000만 원을 달성하세요.', cur: Math.floor(totalRev / 10000), goal: 1000, unit: '만' }
+        ];
+        ml.innerHTML = missions.map(m => {
+          const done = m.cur >= m.goal;
+          return `<div class="mission-item ${done ? 'done' : ''}">
+            <div><h4>${done ? '✅ ' : '⬜ '}${m.title}</h4><p>${m.desc}</p></div>
+            <span class="mission-badge">${done ? '달성!' : `${m.cur} / ${m.goal}${m.unit}`}</span>
+          </div>`;
+        }).join('');
+      }
+    }
+    function jumpToCity(lat, lng, zoom, regionKey) {
+      map.setView([lat, lng], zoom);
+      const rSel = document.getElementById('route-region');
+      if (rSel && regionKey) {
+        rSel.value = regionKey;
+        updateBusTypeOptions();
+      }
+      closeLobby();
+      showToast('선택한 지역으로 이동했습니다! OSM 정류장 불러오기를 눌러보세요.');
+    }
     function openLobby(tab = 'tutorial') {
       const ov = document.getElementById('lobby-overlay');
       if (!ov) return;
+      updateLobbyDashboard();
+      syncCompanyBrandUI();
       ov.classList.remove('hidden');
       const btn = ov.querySelector(`.lobby-tab-btn[onclick*="${tab}"]`);
       if (btn) switchLobbyTab(tab, btn);
@@ -2114,6 +2362,7 @@
     })();
 
     applyMobileLayout(true);
+    syncCompanyBrandUI();
     initFirebaseSave();
     initFirebaseAuth();
     (async function bootGame() {
