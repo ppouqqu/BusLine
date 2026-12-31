@@ -697,7 +697,7 @@
       };
       document.getElementById('status-banner').textContent = msg[m];
       map.getContainer().style.cursor = m === 'view' ? 'grab' : (m === 'route' ? 'pointer' : 'crosshair');
-      if (m !== 'route') { clearDraft(); flushPendingMultiplayerSnapshot(); }
+      if (m !== 'route') { clearDraft(); }
       if (m === 'route' && isMobileDevice()) { toggleSheet(true); switchMobileTab('route'); }
       map.closePopup();
     }
@@ -722,7 +722,7 @@
       const sharedLabel = '경유 노선';
       const html = `
         <div class="stop-popup">
-          <div class="stop-popup-label">정류장 이름 ${mpRoomId ? '<span style="color:#4ade80;">(타 사 공용 가능)</span>' : ''}</div>
+          <div class="stop-popup-label">정류장 이름</div>
           <div class="stop-popup-edit">
             <input type="text" id="edit-stop-name-${stop.id}" value="${escapeHtml(stop.name)}" onkeydown="if(event.key==='Enter') saveStopName(${stop.id})" />
             <button onclick="saveStopName(${stop.id})">수정</button>
@@ -860,9 +860,8 @@
       showToast(`차고지 이름이 '${newName}'(으)로 변경되었습니다.`);
     }
 
-    function getDepotColor(depot) {
-      if (!mpRoomId && (!depot.ownerId || depot.ownerId === mpClientId)) return '#f59e0b';
-      return getPlayerColor(depot.ownerId || mpClientId);
+    function getDepotColor() {
+      return '#f59e0b';
     }
 
     function getDepotIcon(depot) {
@@ -1058,7 +1057,6 @@
       draftStopIds = []; draftSegments = [];
       if (draftLine) { map.removeLayer(draftLine); draftLine = null; }
       document.getElementById('draft-stops-text').textContent = '없음';
-      flushPendingMultiplayerSnapshot();
     }
 
     async function createRoute() {
@@ -1283,7 +1281,6 @@
           }))
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-        syncCompetitiveState();
         if (notify) showToast('로컬스토리지에 저장되었습니다.');
       } catch (e) { if (notify) showToast('저장 중 오류가 발생했습니다.'); }
     }
