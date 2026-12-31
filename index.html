@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#0f172a" />
   <title>BusLine - 모바일·PC 버스 노선 시뮬레이터</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif; -webkit-tap-highlight-color: transparent; }
     html, body { height: 100dvh; width: 100vw; overflow: hidden; background: #0f172a; color: #f1f5f9; }
@@ -342,6 +344,13 @@
         <button class="save-btn danger" onclick="resetStorage()">🗑️ 초기화</button>
       </div>
 
+      <div class="mp-bar" id="fb-save-section" style="padding:6px 14px; gap:4px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+          <span class="mp-status" id="fb-save-status">☁️ Firebase 저장 준비 중...</span>
+          <button class="mp-btn leave" style="padding:4px 8px; font-size:10.5px;" onclick="loadFromFirebase(true)">클라우드 불러오기</button>
+        </div>
+      </div>
+
       <div class="stats" id="stats-section">
         <div class="stat-box">
           <div class="stat-label">보유 자금</div>
@@ -420,6 +429,174 @@
   <script>
     const STORAGE_KEY = 'busline_save_v1';
 
+    // ─────────────────────────────────────────────
+    // Firebase Realtime Database 설정 (본인 프로젝트 값으로 교체)
+    // ─────────────────────────────────────────────
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyAwXkeh9cOiHjWBFot04N1emmHwNUczsnE",
+      authDomain: "busline-89426.firebaseapp.com",
+      databaseURL: "https://busline-89426-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "busline-89426",
+      storageBucket: "busline-89426.firebasestorage.app",
+      messagingSenderId: "161814777863",
+      appId: "1:161814777863:web:136bcbbacc1c1bb83e1aa2"
+    };
+
+    const fbSaveId = (() => {
+      try {
+        let saved = localStorage.getItem('busline_save_uid_v1');
+        if (!saved) {
+          saved = 'save_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36).slice(-4);
+          localStorage.setItem('busline_save_uid_v1', saved);
+        }
+        return saved;
+      } catch (e) {
+        return 'save_' + Math.random().toString(36).slice(2, 10);
+      }
+    })();
+
+    const PLAYER_PALETTE = ['#38bdf8', '#f97316', '#a855f7', '#ec4899', '#eab308', '#14b8a6', '#ef4444'];
+    let fbDb = null;
+    let fbSaveRef = null;
+    let fbLastSaveMs = 0;
+
+    // 호환용 더미 변수/함수 (싱글플레이 전용)
+    const mpRoomId = null;
+    const mpClientId = fbSaveId;
+    function syncCompetitiveState() {}
+    function flushPendingMultiplayerSnapshot() {}
+    function getPlayerColor(id) {
+      const hash = String(id || fbSaveId).split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+      return PLAYER_PALETTE[hash % PLAYER_PALETTE.length];
+    }
+    function getCompanyName() {
+      return (localStorage.getItem('busline_company_v1') || '').trim();
+    }
+    function getOwnerLabel() { return getCompanyName() || '내 회사'; }
+
+    function isFirebaseConfigured() {
+      return FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith('YOUR_') &&
+             FIREBASE_CONFIG.databaseURL && !FIREBASE_CONFIG.databaseURL.includes('YOUR_PROJECT_ID');
+    }
+
+    function setFirebaseSaveStatus(text, isOn = false) {
+      const el = document.getElementById('fb-save-status');
+      if (!el) return;
+      el.textContent = text;
+      el.classList.toggle('on', !!isOn);
+    }
+
+    function initFirebaseSave() {
+      if (fbDb && fbSaveRef) return true;
+      if (!isFirebaseConfigured()) {
+        setFirebaseSaveStatus('☁️ Firebase 미설정 (로컬 저장만 사용)', false);
+        return false;
+      }
+      try {
+        if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+        fbDb = firebase.database();
+        fbSaveRef = fbDb.ref('saves/' + fbSaveId);
+        return true;
+      } catch (e) {
+        setFirebaseSaveStatus('☁️ Firebase 연결 오류 (로컬 저장 사용)', false);
+        return false;
+      }
+    }
+
+    function buildSavePayload() {
+      return {
+        savedAt: Date.now(), center: map.getCenter(), zoom: map.getZoom(),
+        money, unlimitedMoney, totalPax, stopSeq, depotSeq, routeSeq, gameDay, gameMinute,
+        stops: stops.map(s => ({ id: s.id, name: s.name, lat: s.lat, lng: s.lng, waiting: s.waiting })),
+        depots: depots.map(d => ({ id: d.id, name: d.name, lat: d.lat, lng: d.lng })),
+        routes: routes.map(r => ({
+          id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey, vehicleModel: r.vehicleModel || 'std_city',
+          depotId: r.depotId, depotName: r.depotName, deadheadCoords: r.deadheadCoords,
+          stopIds: r.stopIds, segmentCoords: r.segmentCoords, headwayMin: r.headwayMin,
+          autoDispatch: r.autoDispatch, dispatchTimer: r.dispatchTimer, headwayTimer: r.headwayTimer || 0, nextDispatchMin: r.nextDispatchMin, revenue: r.revenue,
+          buses: r.buses.map(b => ({ modelKey: b.modelKey || r.vehicleModel || 'std_city', state: b.state, idx: b.idx, dir: b.dir, distMoved: b.distMoved, passengers: b.passengers }))
+        }))
+      };
+    }
+
+    function applySavePayload(data, notify = true, sourceLabel = '저장 데이터') {
+      if (!data || !Array.isArray(data.stops) && !Array.isArray(data.routes)) return false;
+      clearMapEntities();
+      money = data.money ?? 50000000; unlimitedMoney = !!data.unlimitedMoney; totalPax = data.totalPax ?? 0;
+      stopSeq = data.stopSeq ?? 1; depotSeq = data.depotSeq ?? 1; routeSeq = data.routeSeq ?? 1;
+      gameDay = data.gameDay ?? 1; gameMinute = data.gameMinute ?? 300;
+      const sb = document.getElementById('sandbox-btn');
+      sb.classList.toggle('on', unlimitedMoney);
+      sb.textContent = unlimitedMoney ? '∞ 무제한 ON' : '∞ 무제한';
+      (data.stops || []).forEach(s => addStop(s.lat, s.lng, s.name, true, s.id, s.waiting));
+      (data.depots || []).forEach(d => addDepot(d.lat, d.lng, d.name, true, d.id));
+      (data.routes || []).forEach(r => {
+        const route = buildRouteObject({
+          id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey, vehicleModel: r.vehicleModel || 'std_city',
+          depotId: r.depotId ?? null, depotName: r.depotName || '즉시 출고',
+          deadheadCoords: r.deadheadCoords || null, stopIds: r.stopIds || [],
+          segmentCoords: r.segmentCoords || [], headwayMin: r.headwayMin || 15,
+          autoDispatch: !!r.autoDispatch, dispatchTimer: r.dispatchTimer || 0, headwayTimer: r.headwayTimer || 0, nextDispatchMin: r.nextDispatchMin, revenue: r.revenue || 0
+        });
+        routes.push(route);
+        (r.buses || []).forEach(b => spawnBus(route, b));
+      });
+      if (data.center && data.zoom) map.setView([data.center.lat, data.center.lng], data.zoom);
+      renderRouteList(); updateUI();
+      if (notify) showToast(`${sourceLabel}를 불러왔습니다.`);
+      return true;
+    }
+
+    async function saveToFirebase(payload, notify = false) {
+      if (!initFirebaseSave()) return false;
+      try {
+        await fbSaveRef.set(payload);
+        fbLastSaveMs = Date.now();
+        const t = new Date(fbLastSaveMs).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setFirebaseSaveStatus(`☁️ Firebase 저장됨 (${t})`, true);
+        if (notify) showToast('Firebase에 저장되었습니다.');
+        return true;
+      } catch (e) {
+        setFirebaseSaveStatus('☁️ Firebase 저장 실패 (규칙·네트워크 확인)', false);
+        if (notify) showToast('Firebase 저장에 실패했습니다.');
+        return false;
+      }
+    }
+
+    async function loadFromFirebase(notify = true) {
+      if (!initFirebaseSave()) {
+        if (notify) showToast('Firebase 설정을 확인하세요.');
+        return false;
+      }
+      setFirebaseSaveStatus('☁️ Firebase 불러오는 중...', false);
+      try {
+        const snap = await fbSaveRef.once('value');
+        const data = snap.val();
+        if (!data) {
+          setFirebaseSaveStatus('☁️ Firebase 저장 데이터 없음', false);
+          if (notify) showToast('Firebase에 저장된 데이터가 없습니다.');
+          return false;
+        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        applySavePayload(data, notify, 'Firebase 저장 데이터');
+        const t = new Date(data.savedAt || Date.now()).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setFirebaseSaveStatus(`☁️ Firebase 동기화됨 (${t})`, true);
+        return true;
+      } catch (e) {
+        setFirebaseSaveStatus('☁️ Firebase 불러오기 실패', false);
+        if (notify) showToast('Firebase 불러오기에 실패했습니다.');
+        return false;
+      }
+    }
+
+    async function clearFirebaseSave() {
+      if (!initFirebaseSave()) return;
+      try {
+        await fbSaveRef.remove();
+        setFirebaseSaveStatus('☁️ Firebase 저장 초기화됨', false);
+      } catch (_) {}
+    }
+
     const REGIONS = {
       seoul: {
         name: '서울',
@@ -471,7 +648,7 @@
       mini_county:   { name: '소형/중형 버스',      short: '소형', cap: 22, speedMult: 1.08, costMult: 0.65, icon: '🚐' },
       express_coach: { name: '고급 광역/좌석버스',  short: '광역', cap: 45, speedMult: 1.22, costMult: 1.65, icon: '🚄' },
       articulated:   { name: '굴절버스 (대용량)',   short: '굴절', cap: 72, speedMult: 0.88, costMult: 2.40, icon: '🚎' },
-      double_decker: { name: '2층 전기버스',       short: '2층',  cap: 70, speedMult: 0.92, costMult: 2.60, icon: '🏢' }
+      double_decker: { name: '2층 전기버스',       short: '2층',  cap: 70, speedMult: 0.92, costMult: 2.60, icon: ' double' }
     };
     BUS_MODELS.double_decker.icon = '🏢';
 
@@ -535,7 +712,7 @@
       const listSec = document.getElementById('route-list');
 
       if (!isMob) {
-        [saveSec, statsSec, toolsSec, listSec].forEach(el => el?.classList.remove('mobile-tab-hidden'));
+        [saveSec, document.getElementById('fb-save-section'), statsSec, toolsSec, listSec].forEach(el => el?.classList.remove('mobile-tab-hidden'));
         if (builderSec) {
           builderSec.classList.remove('mobile-tab-hidden');
           builderSec.style.display = mode === 'route' ? 'block' : 'none';
@@ -697,7 +874,7 @@
       };
       document.getElementById('status-banner').textContent = msg[m];
       map.getContainer().style.cursor = m === 'view' ? 'grab' : (m === 'route' ? 'pointer' : 'crosshair');
-      if (m !== 'route') { clearDraft(); }
+      if (m !== 'route') { clearDraft(); flushPendingMultiplayerSnapshot(); }
       if (m === 'route' && isMobileDevice()) { toggleSheet(true); switchMobileTab('route'); }
       map.closePopup();
     }
@@ -713,16 +890,16 @@
       const routesHtml = passingRoutes.length
         ? passingRoutes.map(r => {
             const spec = getSpec(r.regionKey, r.typeKey);
-            const ownerLabel = '내 회사';
-            const ownerColor = spec.color;
-            return `<span class="route-badge" style="background:${spec.color};" title="${REGIONS[r.regionKey].name} ${spec.name}">${escapeHtml(r.name)}</span>`;
+            const ownerLabel = r.ownerCompany || getOwnerLabel(r.ownerId);
+            const ownerColor = getPlayerColor(r.ownerId || mpClientId);
+            return `<span class="route-badge" style="background:${spec.color}; border:1.5px solid ${ownerColor};" title="${escapeHtml(ownerLabel)} · ${REGIONS[r.regionKey].name} ${spec.name}">${escapeHtml(r.name)}${mpRoomId ? ` <small style="opacity:0.85;">(${escapeHtml(ownerLabel.split(' · ')[0])})</small>` : ''}</span>`;
           }).join('')
         : `<span class="stop-popup-empty">경유 노선 없음</span>`;
 
-      const sharedLabel = '경유 노선';
+      const sharedLabel = mpRoomId ? '공용 정류장 · 경유 노선' : '경유 노선';
       const html = `
         <div class="stop-popup">
-          <div class="stop-popup-label">정류장 이름</div>
+          <div class="stop-popup-label">정류장 이름 ${mpRoomId ? '<span style="color:#4ade80;">(타 사 공용 가능)</span>' : ''}</div>
           <div class="stop-popup-edit">
             <input type="text" id="edit-stop-name-${stop.id}" value="${escapeHtml(stop.name)}" onkeydown="if(event.key==='Enter') saveStopName(${stop.id})" />
             <button onclick="saveStopName(${stop.id})">수정</button>
@@ -750,7 +927,7 @@
     }
 
     function addStop(lat, lng, name, free = false, presetId = null, presetWaiting = null) {
-      if (!free && !canAfford(STOP_COST)) { showToast('자금이 부족합니다.'); return null; }
+      if (!free && !canAfford(STOP_COST)) return showToast('자금이 부족합니다.');
       if (!free) spendMoney(STOP_COST);
       const id = presetId ?? stopSeq++;
       stopSeq = Math.max(stopSeq, id + 1);
@@ -860,13 +1037,14 @@
       showToast(`차고지 이름이 '${newName}'(으)로 변경되었습니다.`);
     }
 
-    function getDepotColor() {
-      return '#f59e0b';
+    function getDepotColor(depot) {
+      if (!mpRoomId && (!depot.ownerId || depot.ownerId === mpClientId)) return '#f59e0b';
+      return getPlayerColor(depot.ownerId || mpClientId);
     }
 
     function getDepotIcon(depot) {
       const bg = getDepotColor(depot);
-      const comp = '';
+      const comp = depot.ownerCompany || getCompanyName() || '';
       const title = comp ? `${comp} · ${depot.name}` : depot.name;
       return L.divIcon({
         className: '',
@@ -876,7 +1054,7 @@
     }
 
     function addDepot(lat, lng, name, free = false, presetId = null, ownerId = null, ownerCompany = null) {
-      if (!free && !canAfford(DEPOT_COST)) { showToast('자금이 부족합니다.'); return null; }
+      if (!free && !canAfford(DEPOT_COST)) return showToast('자금이 부족합니다.');
       if (!free) spendMoney(DEPOT_COST);
       const id = presetId ?? depotSeq++;
       depotSeq = Math.max(depotSeq, id + 1);
@@ -885,7 +1063,8 @@
         name: name || `차고지 ${id}`,
         lat,
         lng,
-        ownerId: 'local'
+        ownerId: ownerId || mpClientId,
+        ownerCompany: ownerCompany || getCompanyName() || ''
       };
       depot.marker = L.marker([lat, lng], { icon: getDepotIcon(depot), zIndexOffset: 400 }).addTo(map);
       depot.marker.on('click', ev => {
@@ -906,11 +1085,8 @@
     }
 
     map.on('click', e => {
-      if (mode === 'stop') {
-        if (addStop(e.latlng.lat, e.latlng.lng)) { saveToStorage(false); showToast('정류장 설치 완료'); }
-      } else if (mode === 'depot') {
-        if (addDepot(e.latlng.lat, e.latlng.lng)) { saveToStorage(false); showToast('차고지 건설 완료'); }
-      }
+      if (mode === 'stop') { addStop(e.latlng.lat, e.latlng.lng); saveToStorage(false); showToast('정류장 설치 완료'); }
+      else if (mode === 'depot') { addDepot(e.latlng.lat, e.latlng.lng); saveToStorage(false); showToast('차고지 건설 완료'); }
     });
 
     function seedDefaultMap() {
@@ -1060,10 +1236,16 @@
       draftStopIds = []; draftSegments = [];
       if (draftLine) { map.removeLayer(draftLine); draftLine = null; }
       document.getElementById('draft-stops-text').textContent = '없음';
+      flushPendingMultiplayerSnapshot();
     }
 
     async function createRoute() {
       if (isRouting || draftStopIds.length < 2) return showToast('정류장 2개 이상을 연결하세요.');
+      const companyName = getCompanyName();
+      if (mpRoomId && !companyName) {
+        document.getElementById('lb-company-input')?.focus();
+        return showToast('회사 이름을 반드시 입력하세요.');
+      }
       const regionKey = document.getElementById('route-region').value;
       const typeKey = document.getElementById('route-type').value;
       const vehicleModel = document.getElementById('route-vehicle')?.value || 'std_city';
@@ -1088,6 +1270,8 @@
 
       const route = buildRouteObject({
         id: routeSeq++,
+        ownerId: mpClientId,
+        ownerCompany: companyName,
         name: document.getElementById('route-name').value.trim() || `${routeSeq - 1}번`,
         regionKey, typeKey, vehicleModel,
         depotId: depot ? depot.id : null,
@@ -1112,15 +1296,15 @@
       const spec = getSpec(data.regionKey, data.typeKey);
       const segments = data.segmentCoords.map(buildPathMetrics);
       const deadheadPath = data.deadheadCoords ? buildPathMetrics(data.deadheadCoords) : null;
-      const isMine = true;
-      const lineColor = spec.color;
+      const isMine = !mpRoomId || !data.ownerId || data.ownerId === mpClientId;
+      const lineColor = isMine ? spec.color : (getPlayerColor(data.ownerId) || spec.color);
       const polyline = L.polyline(data.segmentCoords.flat(), {
         color: lineColor,
         weight: isMine ? 5 : 4,
         opacity: isMine ? 0.9 : 0.85,
         dashArray: isMine ? null : '8, 6'
       }).addTo(map);
-      const ownerLabel = '내 회사';
+      const ownerLabel = data.ownerCompany || getOwnerLabel(data.ownerId);
       polyline.bindTooltip(`${escapeHtml(ownerLabel)} · ${escapeHtml(data.name)}`, { sticky: true });
       const startAbsMin = (gameDay - 1) * 1440 + gameMinute;
       return { ...data, headwayTimer: data.headwayTimer || 0, nextDispatchMin: data.nextDispatchMin ?? startAbsMin, segments, deadheadPath, polyline, buses: [] };
@@ -1181,6 +1365,7 @@
     function redispatchAllBuses(routeId) {
       const route = routes.find(r => r.id === routeId);
       if (!route || !route.buses.length || !route.segments.length) return;
+      if (!isMyRoute(route)) return showToast('다른 운수사의 노선은 재배차할 수 없습니다.');
       const n = route.buses.length;
       const startStop = stops.find(s => s.id === route.stopIds[0]);
       const useDh = !!(route.deadheadPath && route.deadheadPath.totalDist > 15);
@@ -1216,6 +1401,7 @@
     function addBusToRoute(routeId, silent = false, modelKey = null) {
       const route = routes.find(r => r.id === routeId);
       if (!route) return false;
+      if (!isMyRoute(route)) { if (!silent) showToast('다른 운수사의 노선에는 증차할 수 없습니다.'); return false; }
       const selEl = document.getElementById(`add-bus-model-${routeId}`);
       const chosenModel = modelKey || selEl?.value || route.vehicleModel || 'std_city';
       const cost = getBusCost(route.regionKey, route.typeKey, chosenModel);
@@ -1229,10 +1415,13 @@
       return true;
     }
 
-    function isMyRoute() { return true; }
+    function isMyRoute(route) {
+      return !mpRoomId || !route.ownerId || route.ownerId === mpClientId;
+    }
     function deleteRoute(routeId) {
       const i = routes.findIndex(r => r.id === routeId);
       if (i === -1) return;
+      if (!isMyRoute(routes[i])) return showToast('다른 운수사의 노선은 폐선할 수 없습니다.');
       map.removeLayer(routes[i].polyline);
       routes[i].buses.forEach(b => map.removeLayer(b.marker));
       routes.splice(i, 1);
@@ -1270,21 +1459,14 @@
 
     function saveToStorage(notify = true) {
       try {
-        const payload = {
-          savedAt: Date.now(), center: map.getCenter(), zoom: map.getZoom(),
-          money, unlimitedMoney, totalPax, stopSeq, depotSeq, routeSeq, gameDay, gameMinute,
-          stops: stops.map(s => ({ id: s.id, name: s.name, lat: s.lat, lng: s.lng, waiting: s.waiting })),
-          depots: depots.map(d => ({ id: d.id, name: d.name, lat: d.lat, lng: d.lng })),
-          routes: routes.map(r => ({
-            id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey, vehicleModel: r.vehicleModel || 'std_city',
-            depotId: r.depotId, depotName: r.depotName, deadheadCoords: r.deadheadCoords,
-            stopIds: r.stopIds, segmentCoords: r.segmentCoords, headwayMin: r.headwayMin,
-            autoDispatch: r.autoDispatch, dispatchTimer: r.dispatchTimer, headwayTimer: r.headwayTimer || 0, nextDispatchMin: r.nextDispatchMin, revenue: r.revenue,
-            buses: r.buses.map(b => ({ modelKey: b.modelKey || r.vehicleModel || 'std_city', state: b.state, idx: b.idx, dir: b.dir, distMoved: b.distMoved, passengers: b.passengers }))
-          }))
-        };
+        const payload = buildSavePayload();
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-        if (notify) showToast('로컬스토리지에 저장되었습니다.');
+        const nowMs = Date.now();
+        if (notify || nowMs - fbLastSaveMs >= 20000) {
+          saveToFirebase(payload, notify);
+        } else if (notify) {
+          showToast('저장되었습니다.');
+        }
       } catch (e) { if (notify) showToast('저장 중 오류가 발생했습니다.'); }
     }
 
@@ -1293,35 +1475,13 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) { if (notify) showToast('저장된 데이터가 없습니다.'); return false; }
         const data = JSON.parse(raw);
-        clearMapEntities();
-        money = data.money ?? 50000000; unlimitedMoney = !!data.unlimitedMoney; totalPax = data.totalPax ?? 0;
-        stopSeq = data.stopSeq ?? 1; depotSeq = data.depotSeq ?? 1; routeSeq = data.routeSeq ?? 1;
-        gameDay = data.gameDay ?? 1; gameMinute = data.gameMinute ?? 300;
-        const sb = document.getElementById('sandbox-btn');
-        sb.classList.toggle('on', unlimitedMoney);
-        sb.textContent = unlimitedMoney ? '∞ 무제한 ON' : '∞ 무제한';
-        (data.stops || []).forEach(s => addStop(s.lat, s.lng, s.name, true, s.id, s.waiting));
-        (data.depots || []).forEach(d => addDepot(d.lat, d.lng, d.name, true, d.id));
-        (data.routes || []).forEach(r => {
-          const route = buildRouteObject({
-            id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey, vehicleModel: r.vehicleModel || 'std_city',
-            depotId: r.depotId ?? null, depotName: r.depotName || '즉시 출고',
-            deadheadCoords: r.deadheadCoords || null, stopIds: r.stopIds || [],
-            segmentCoords: r.segmentCoords || [], headwayMin: r.headwayMin || 15,
-            autoDispatch: !!r.autoDispatch, dispatchTimer: r.dispatchTimer || 0, headwayTimer: r.headwayTimer || 0, nextDispatchMin: r.nextDispatchMin, revenue: r.revenue || 0
-          });
-          routes.push(route);
-          (r.buses || []).forEach(b => spawnBus(route, b));
-        });
-        if (data.center && data.zoom) map.setView([data.center.lat, data.center.lng], data.zoom);
-        renderRouteList(); updateUI();
-        if (notify) showToast('저장된 데이터를 불러왔습니다.');
-        return true;
+        return applySavePayload(data, notify, '저장된 데이터');
       } catch (e) { if (notify) showToast('불러오기에 실패했습니다.'); return false; }
     }
 
     function resetStorage() {
       localStorage.removeItem(STORAGE_KEY);
+      clearFirebaseSave();
       money = 50000000; unlimitedMoney = false; totalPax = 0;
       const sb = document.getElementById('sandbox-btn');
       sb.classList.remove('on'); sb.textContent = '∞ 무제한';
@@ -1411,7 +1571,10 @@
         });
       });
       autoSaveTimer += dt;
-      if (autoSaveTimer >= 5.0) { autoSaveTimer = 0; saveToStorage(false); }
+      if (autoSaveTimer >= 5.0) {
+        autoSaveTimer = 0;
+        saveToStorage(false);
+      }
       requestAnimationFrame(tick);
     }
 
@@ -1526,13 +1689,13 @@
         const rName = REGIONS[r.regionKey].name;
         const km = (r.segments.reduce((a, s) => a + s.totalDist, 0) / 1000).toFixed(1);
         const mine = isMyRoute(r);
-        const ownerText = '내 회사';
-        return `<div class="route-card ${mine ? '' : 'rival'}" style="border-left-color:${spec.color}">
+        const ownerText = r.ownerCompany || getOwnerLabel(r.ownerId);
+        return `<div class="route-card ${mine ? '' : 'rival'}" style="border-left-color:${mine ? spec.color : getPlayerColor(r.ownerId)}">
           <div class="route-card-header">
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
               <span class="route-badge" style="background:${spec.color}">${escapeHtml(r.name)}</span>
               <span style="font-size:11px;">${rName} ${spec.name}</span>
-              
+              <span class="route-owner-tag" style="border-color:${getPlayerColor(r.ownerId)}">🏢 ${escapeHtml(ownerText)}</span>
             </div>
             <button class="btn-danger ${mine ? '' : 'btn-disabled-owner'}" onclick="deleteRoute(${r.id})">폐선</button>
           </div>
@@ -1591,10 +1754,20 @@
       }).join('');
     }
 
-
     applyMobileLayout(true);
-    if (!loadFromStorage(false)) seedDefaultMap();
-    requestAnimationFrame(tick);
+    initFirebaseSave();
+    (async function bootGame() {
+      const loadedLocal = loadFromStorage(false);
+      if (!loadedLocal) {
+        const loadedCloud = await loadFromFirebase(false);
+        if (!loadedCloud) seedDefaultMap();
+      } else {
+        loadFromFirebase(false).then((ok) => {
+          if (!ok && isFirebaseConfigured()) setFirebaseSaveStatus('☁️ Firebase 자동저장 대기 중', true);
+        });
+      }
+      requestAnimationFrame(tick);
+    })();
   </script>
 </body>
 </html>
