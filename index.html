@@ -471,7 +471,7 @@
       mini_county:   { name: '소형/중형 버스',      short: '소형', cap: 22, speedMult: 1.08, costMult: 0.65, icon: '🚐' },
       express_coach: { name: '고급 광역/좌석버스',  short: '광역', cap: 45, speedMult: 1.22, costMult: 1.65, icon: '🚄' },
       articulated:   { name: '굴절버스 (대용량)',   short: '굴절', cap: 72, speedMult: 0.88, costMult: 2.40, icon: '🚎' },
-      double_decker: { name: '2층 전기버스',       short: '2층',  cap: 70, speedMult: 0.92, costMult: 2.60, icon: ' double' }
+      double_decker: { name: '2층 전기버스',       short: '2층',  cap: 70, speedMult: 0.92, costMult: 2.60, icon: '🏢' }
     };
     BUS_MODELS.double_decker.icon = '🏢';
 
@@ -750,7 +750,7 @@
     }
 
     function addStop(lat, lng, name, free = false, presetId = null, presetWaiting = null) {
-      if (!free && !canAfford(STOP_COST)) return showToast('자금이 부족합니다.');
+      if (!free && !canAfford(STOP_COST)) { showToast('자금이 부족합니다.'); return null; }
       if (!free) spendMoney(STOP_COST);
       const id = presetId ?? stopSeq++;
       stopSeq = Math.max(stopSeq, id + 1);
@@ -876,7 +876,7 @@
     }
 
     function addDepot(lat, lng, name, free = false, presetId = null, ownerId = null, ownerCompany = null) {
-      if (!free && !canAfford(DEPOT_COST)) return showToast('자금이 부족합니다.');
+      if (!free && !canAfford(DEPOT_COST)) { showToast('자금이 부족합니다.'); return null; }
       if (!free) spendMoney(DEPOT_COST);
       const id = presetId ?? depotSeq++;
       depotSeq = Math.max(depotSeq, id + 1);
@@ -906,8 +906,11 @@
     }
 
     map.on('click', e => {
-      if (mode === 'stop') { addStop(e.latlng.lat, e.latlng.lng); saveToStorage(false); showToast('정류장 설치 완료'); }
-      else if (mode === 'depot') { addDepot(e.latlng.lat, e.latlng.lng); saveToStorage(false); showToast('차고지 건설 완료'); }
+      if (mode === 'stop') {
+        if (addStop(e.latlng.lat, e.latlng.lng)) { saveToStorage(false); showToast('정류장 설치 완료'); }
+      } else if (mode === 'depot') {
+        if (addDepot(e.latlng.lat, e.latlng.lng)) { saveToStorage(false); showToast('차고지 건설 완료'); }
+      }
     });
 
     function seedDefaultMap() {
