@@ -544,6 +544,9 @@
           <div class="lobby-tip-box">
             💡 <strong>Tip:</strong> 출발 정류장과 종점이 같거나 <strong>순환형 노선</strong>에 체크하면 종점 도착 시 반대 방향으로 되돌아가지 않고 계속 순환 운행합니다.
           </div>
+          <div style="display:flex; justify-content:flex-end;">
+            <button type="button" class="lobby-btn-sub" style="background:#0284c7; border-color:#38bdf8; color:#fff;" onclick="loadTutorialExample()">🎓 튜토리얼 예제 불러오기 (서울역·시청역·명동역)</button>
+          </div>
         </div>
 
         <div class="lobby-panel" id="lobby-panel-cities">
@@ -1584,6 +1587,13 @@
       addDepot(37.5580, 126.9635, '서울역 차고지', true);
     }
 
+    function loadTutorialExample() {
+      seedDefaultMap();
+      map.setView([37.5610, 126.9780], 14);
+      closeLobby();
+      showToast('튜토리얼 예제(서울역·시청역·명동역·차고지)를 불러왔습니다.');
+    }
+
     function clearMapEntities(keepDraft = false) {
       stops.forEach(s => map.removeLayer(s.marker));
       depots.forEach(d => map.removeLayer(d.marker));
@@ -1995,7 +2005,7 @@
       money = 50000000; unlimitedMoney = false; totalPax = 0;
       const sb = document.getElementById('sandbox-btn');
       sb.classList.remove('on'); sb.textContent = '∞ 무제한';
-      seedDefaultMap(); map.setView([37.5610, 126.9780], 14);
+      clearMapEntities(); map.setView([37.5610, 126.9780], 14);
       showToast('저장 데이터를 초기화했습니다.');
     }
 
@@ -2369,7 +2379,7 @@
       const loadedLocal = loadFromStorage(false);
       if (!loadedLocal) {
         const loadedCloud = await loadFromFirebase(false);
-        if (!loadedCloud) seedDefaultMap();
+        if (!loadedCloud) clearMapEntities();
       } else {
         loadFromFirebase(false).then((ok) => {
           if (!ok && isFirebaseConfigured()) setFirebaseSaveStatus('☁️ Firebase 자동저장 대기 중', true);
