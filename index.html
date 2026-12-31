@@ -298,9 +298,195 @@
       background: #1e293b; border: 1px solid #334155; color: #e2e8f0;
       font-size: 10.5px; padding: 2px 7px; border-radius: 999px;
     }
+
+    /* 로비 & 튜토리얼 오버레이 */
+    #lobby-overlay {
+      position: fixed; inset: 0; z-index: 3000;
+      background: radial-gradient(circle at top right, rgba(56, 189, 248, 0.16), transparent 40%),
+                  radial-gradient(circle at bottom left, rgba(16, 185, 129, 0.12), transparent 45%),
+                  rgba(9, 14, 26, 0.94);
+      backdrop-filter: blur(8px);
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px;
+      overflow-y: auto;
+    }
+    #lobby-overlay.hidden { display: none; }
+    .lobby-card {
+      width: 100%; max-width: 780px; max-height: 92dvh;
+      background: #111827; border: 1px solid #334155;
+      border-radius: 18px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .lobby-hero {
+      padding: 20px 22px 16px;
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      border-bottom: 1px solid #334155;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .lobby-title h2 { font-size: 24px; color: #38bdf8; letter-spacing: -0.3px; }
+    .lobby-title p { font-size: 12.5px; color: #94a3b8; margin-top: 4px; }
+    .lobby-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .lobby-btn-start {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #fff; font-size: 13.5px; font-weight: 800;
+      padding: 10px 18px; border-radius: 10px;
+      box-shadow: 0 6px 18px rgba(16, 185, 129, 0.35);
+    }
+    .lobby-btn-sub {
+      background: #1e293b; color: #e2e8f0; border: 1px solid #475569;
+      font-size: 12px; font-weight: 700; padding: 9px 13px; border-radius: 10px;
+    }
+    .lobby-btn-sub.google { background: #3b82f6; border-color: #60a5fa; color: #fff; }
+    .lobby-tabs {
+      display: flex; gap: 6px; padding: 10px 20px;
+      background: #0f172a; border-bottom: 1px solid #334155; flex-shrink: 0;
+      overflow-x: auto;
+    }
+    .lobby-tab-btn {
+      background: #1e293b; color: #94a3b8; border: 1px solid #334155;
+      padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; white-space: nowrap;
+    }
+    .lobby-tab-btn.active { background: #0284c7; color: #fff; border-color: #38bdf8; }
+    .lobby-body {
+      padding: 18px 22px 22px; overflow-y: auto; flex: 1; min-height: 0;
+      display: flex; flex-direction: column; gap: 12px;
+      font-size: 13px; line-height: 1.55; color: #cbd5e1;
+    }
+    .lobby-panel { display: none; flex-direction: column; gap: 12px; }
+    .lobby-panel.active { display: flex; }
+    .tut-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    @media (max-width: 640px) {
+      .tut-grid { grid-template-columns: 1fr; }
+      .lobby-hero { padding: 16px; }
+      .lobby-body { padding: 14px 16px 18px; }
+      .lobby-title h2 { font-size: 20px; }
+    }
+    .tut-card {
+      background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 12px 14px;
+    }
+    .tut-card h4 { font-size: 13px; color: #f8fafc; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+    .tut-card p { font-size: 12px; color: #94a3b8; }
+    .tut-step {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 20px; height: 20px; border-radius: 50%;
+      background: #0284c7; color: #fff; font-size: 11px; font-weight: 800; flex-shrink: 0;
+    }
+    .lobby-tip-box {
+      background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 10px; padding: 10px 12px; font-size: 12px; color: #e0f2fe;
+    }
+    .lobby-footer {
+      padding: 10px 22px; background: #0f172a; border-top: 1px solid #334155;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      font-size: 11.5px; color: #94a3b8;
+    }
+    .btn-open-lobby {
+      background: #1e3a5f; color: #bae6fd; border: 1px solid #0284c7;
+      padding: 6px 9px; border-radius: 8px; font-size: 11px; font-weight: 700; white-space: nowrap;
+    }
+
   </style>
 </head>
 <body>
+
+  <div id="lobby-overlay">
+    <div class="lobby-card">
+      <div class="lobby-hero">
+        <div class="lobby-title">
+          <h2>🚌 BusLine</h2>
+          <p>모바일·PC 버스 노선 시뮬레이터 — 정류장 설치부터 배차·수익 경영까지</p>
+        </div>
+        <div class="lobby-actions">
+          <button class="lobby-btn-sub google" id="lobby-google-btn" onclick="signInWithGoogle()">Google 로그인</button>
+          <button class="lobby-btn-start" onclick="closeLobby()">▶ 게임 시작</button>
+        </div>
+      </div>
+
+      <div class="lobby-tabs">
+        <button class="lobby-tab-btn active" onclick="switchLobbyTab('tutorial', this)">📖 빠른 튜토리얼</button>
+        <button class="lobby-tab-btn" onclick="switchLobbyTab('tips', this)">🚌 차종·요금 팁</button>
+        <button class="lobby-tab-btn" onclick="switchLobbyTab('controls', this)">☁️ 저장·조작 안내</button>
+      </div>
+
+      <div class="lobby-body">
+        <div class="lobby-panel active" id="lobby-panel-tutorial">
+          <div class="tut-grid">
+            <div class="tut-card">
+              <h4><span class="tut-step">1</span> 정류장 설치 (또는 일괄 불러오기)</h4>
+              <p><strong>📍 정류장</strong> 모드로 지도를 탭해 설치(100만 원)하거나, 지도를 줌 13 이상 확대한 뒤 <strong>OSM 정류장 일괄 불러오기</strong>를 누르면 실제 정류장이 한 번에 추가됩니다.</p>
+            </div>
+            <div class="tut-card">
+              <h4><span class="tut-step">2</span> 차고지 건설</h4>
+              <p><strong>🏢 차고지</strong> 모드로 지도를 탭해 건설(500만 원)합니다. 차고지가 있으면 노선 개통 시 가장 가까운 차고지에서 버스가 회송해 첫 정류장으로 출고됩니다.</p>
+            </div>
+            <div class="tut-card">
+              <h4><span class="tut-step">3</span> 노선 잇기 & 개통</h4>
+              <p><strong>➖ 노선 잇기</strong> 모드에서 지역·종별·차종을 고르고 정류장을 순서대로 탭하세요. 같은 정류장을 다시 탭하면 <strong>재경유</strong> 또는 <strong>취소</strong>를 고를 수 있습니다.</p>
+            </div>
+            <div class="tut-card">
+              <h4><span class="tut-step">4</span> 배차간격·증차·재배차</h4>
+              <p>보유 노선 카드에서 <strong>배차간격(분)</strong>을 조절하고, 원하는 차종으로 증차하거나 <strong>전체 재배차</strong>를 눌러 기점부터 일정 간격으로 다시 출발시키세요.</p>
+            </div>
+          </div>
+          <div class="lobby-tip-box">
+            💡 <strong>Tip:</strong> 출발 정류장과 종점이 같거나 <strong>순환형 노선</strong>에 체크하면 종점 도착 시 반대 방향으로 되돌아가지 않고 계속 순환 운행합니다.
+          </div>
+        </div>
+
+        <div class="lobby-panel" id="lobby-panel-tips">
+          <div class="tut-grid">
+            <div class="tut-card">
+              <h4>🗺️ 지역별 노선 색상 & 요금</h4>
+              <p><strong>서울</strong>(간선·지선·순환·마을·광역), <strong>경기도</strong>(일반·마을·좌석·직행좌석·순환), <strong>인천</strong>(간선·지선·순환·좌석·급행간선·광역), <strong>부산</strong>(일반·좌석·급행·마을)의 요금과 색상이 적용됩니다.</p>
+            </div>
+            <div class="tut-card">
+              <h4>🚌 차종별 특징</h4>
+              <p><strong>소형</strong>은 저렴하고 빠르며, <strong>저상·전기·수소</strong>는 정원이 넉넉합니다. 대량 수요 구간에는 <strong>굴절버스(72명)</strong>나 <strong>2층 전기버스(70명)</strong>, 장거리 노선에는 <strong>광역/좌석(속도 122%)</strong>을 추천합니다.</p>
+            </div>
+            <div class="tut-card">
+              <h4>⏩ 배속 & 게임 시각</h4>
+              <p>하루 1440분(00:00~23:59) 기준으로 <strong>1x ~ 50x</strong> 배속을 지원합니다. 승객은 배차간격이 길수록 정류장에 더 많이 쌓이므로 적절한 증차가 핵심입니다.</p>
+            </div>
+            <div class="tut-card">
+              <h4>∞ 무제한 모드</h4>
+              <p>자금 걱정 없이 실제 도시 노선망을 마음껏 그려보고 싶다면 상단의 <strong>∞ 무제한</strong> 버튼을 켜세요. 정류장·차고지·차량 출고 비용이 모두 무료가 됩니다.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="lobby-panel" id="lobby-panel-controls">
+          <div class="tut-grid">
+            <div class="tut-card">
+              <h4>☁️ Google 계정 연동</h4>
+              <p>로비나 사이드바에서 <strong>Google 로그인</strong>을 하면 내 계정 고유 경로(<code>saves/{uid}</code>)에 자동 저장되어 브라우저나 기기를 바꿔도 그대로 이어서 할 수 있습니다.</p>
+            </div>
+            <div class="tut-card">
+              <h4>✏️ 이름 수정 & 경유지 편집</h4>
+              <p>지도 이동 모드에서 정류장이나 차고지를 탭하면 이름 수정과 경유/소속 노선을 확인할 수 있습니다. 노선 카드의 <strong>경유지 추가</strong>로 중간 정류장을 끼워 넣을 수도 있습니다.</p>
+            </div>
+            <div class="tut-card">
+              <h4>📱 모바일 화면 팁</h4>
+              <p>모바일에서는 지도 위주로 열리며, 하단 시트를 <strong>열기</strong>로 펼친 뒤 <strong>작업 / 노선 설정 / 보유 노선</strong> 탭을 눌러 편리하게 조작할 수 있습니다.</p>
+            </div>
+            <div class="tut-card">
+              <h4>🗺️ 지도 레이어 전환</h4>
+              <p>오른쪽 상단 버튼으로 <strong>구글 일반 · 위성 · Carto · 다크</strong> 지도를 언제든 바꿀 수 있습니다. 구글 타일이 막히면 Carto로 자동 전환됩니다.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="lobby-footer">
+        <span id="lobby-auth-info">계정: 비로그인 (브라우저별 저장)</span>
+        <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#cbd5e1;">
+          <input type="checkbox" id="lobby-hide-next" style="width:auto;" onchange="toggleLobbyAutoHide(this.checked)" />
+          <span>다음 접속 시 로비 자동 건너뛰기</span>
+        </label>
+      </div>
+    </div>
+  </div>
+
   <div id="map-wrap">
     <div id="mobile-quick-bar">
       <span class="mq-money" id="mq-money">5,000만 원</span>
@@ -327,6 +513,7 @@
         </div>
       </div>
       <div style="display:flex; gap:6px; align-items:center;">
+        <button class="btn-open-lobby" onclick="openLobby()">🏠 로비</button>
         <button class="sandbox-toggle" id="sandbox-btn" onclick="toggleUnlimited()">∞ 무제한</button>
         <button id="sheet-toggle" onclick="toggleSheet()">접기</button>
       </div>
@@ -482,9 +669,14 @@
 
     function setFirebaseAuthStatus(text, isOn = false) {
       const el = document.getElementById('fb-auth-status');
-      if (!el) return;
-      el.textContent = text;
-      el.classList.toggle('on', !!isOn);
+      if (el) {
+        el.textContent = text;
+        el.classList.toggle('on', !!isOn);
+      }
+      const lobbyInfo = document.getElementById('lobby-auth-info');
+      if (lobbyInfo) lobbyInfo.textContent = text;
+      const lobbyGoogleBtn = document.getElementById('lobby-google-btn');
+      if (lobbyGoogleBtn) lobbyGoogleBtn.style.display = isOn ? 'none' : 'inline-block';
     }
 
     function initFirebaseAuth() {
@@ -1884,6 +2076,42 @@
         </div>`;
       }).join('');
     }
+
+
+    const LOBBY_SKIP_KEY = 'busline_skip_lobby_v1';
+    function openLobby(tab = 'tutorial') {
+      const ov = document.getElementById('lobby-overlay');
+      if (!ov) return;
+      ov.classList.remove('hidden');
+      const btn = ov.querySelector(`.lobby-tab-btn[onclick*="${tab}"]`);
+      if (btn) switchLobbyTab(tab, btn);
+      const cb = document.getElementById('lobby-hide-next');
+      if (cb) cb.checked = localStorage.getItem(LOBBY_SKIP_KEY) === '1';
+    }
+    function closeLobby() {
+      const ov = document.getElementById('lobby-overlay');
+      if (ov) ov.classList.add('hidden');
+      setTimeout(() => map.invalidateSize(), 150);
+    }
+    function switchLobbyTab(tab, btn) {
+      document.querySelectorAll('.lobby-tab-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      document.querySelectorAll('.lobby-panel').forEach(p => p.classList.remove('active'));
+      document.getElementById(`lobby-panel-${tab}`)?.classList.add('active');
+    }
+    function toggleLobbyAutoHide(checked) {
+      try {
+        localStorage.setItem(LOBBY_SKIP_KEY, checked ? '1' : '0');
+      } catch (_) {}
+    }
+    (function initLobbyVisibility() {
+      try {
+        const skip = localStorage.getItem(LOBBY_SKIP_KEY) === '1';
+        if (skip) closeLobby();
+        const cb = document.getElementById('lobby-hide-next');
+        if (cb) cb.checked = skip;
+      } catch (_) {}
+    })();
 
     applyMobileLayout(true);
     initFirebaseSave();
