@@ -412,6 +412,12 @@
             <option value="30">30분</option>
           </select>
         </div>
+        <div class="form-row" style="margin-top:-2px;">
+          <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; color:#e2e8f0; cursor:pointer;">
+            <input type="checkbox" id="route-loop" style="width:auto;" />
+            <span>🔄 순환형 노선 (종점 도착 시 반대 방향 운행 안 함)</span>
+          </label>
+        </div>
         <div style="font-size:11px; color:#94a3b8; margin-bottom:6px;">선택: <span id="draft-stops-text" style="color:#f8fafc;">없음</span></div>
         <div id="draft-revisit-confirm" style="display:none;"></div>
         <button class="btn-primary" id="btn-create-route" onclick="createRoute()">노선 개통 및 1대 투입</button>
@@ -512,7 +518,7 @@
         routes: routes.map(r => ({
           id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey, vehicleModel: r.vehicleModel || 'std_city',
           depotId: r.depotId, depotName: r.depotName, deadheadCoords: r.deadheadCoords,
-          stopIds: r.stopIds, segmentCoords: r.segmentCoords, headwayMin: r.headwayMin,
+          stopIds: r.stopIds, segmentCoords: r.segmentCoords, headwayMin: r.headwayMin, isLoop: !!r.isLoop,
           autoDispatch: r.autoDispatch, dispatchTimer: r.dispatchTimer, headwayTimer: r.headwayTimer || 0, nextDispatchMin: r.nextDispatchMin, revenue: r.revenue,
           buses: r.buses.map(b => ({ modelKey: b.modelKey || r.vehicleModel || 'std_city', state: b.state, idx: b.idx, dir: b.dir, distMoved: b.distMoved, passengers: b.passengers }))
         }))
@@ -535,7 +541,7 @@
           id: r.id, name: r.name, regionKey: r.regionKey, typeKey: r.typeKey, vehicleModel: r.vehicleModel || 'std_city',
           depotId: r.depotId ?? null, depotName: r.depotName || '즉시 출고',
           deadheadCoords: r.deadheadCoords || null, stopIds: r.stopIds || [],
-          segmentCoords: r.segmentCoords || [], headwayMin: r.headwayMin || 15,
+          segmentCoords: r.segmentCoords || [], headwayMin: r.headwayMin || 15, isLoop: !!r.isLoop,
           autoDispatch: !!r.autoDispatch, dispatchTimer: r.dispatchTimer || 0, headwayTimer: r.headwayTimer || 0, nextDispatchMin: r.nextDispatchMin, revenue: r.revenue || 0
         });
         routes.push(route);
@@ -1268,6 +1274,8 @@
       }
       const segmentCoords = draftSegments.map(c => c.slice());
 
+      const autoLoop = draftStopIds.length >= 3 && Number(draftStopIds[0]) === Number(draftStopIds[draftStopIds.length - 1]);
+      const isLoop = !!document.getElementById('route-loop')?.checked || autoLoop || typeKey === 'circle';
       const route = buildRouteObject({
         id: routeSeq++,
         ownerId: mpClientId,
@@ -1280,6 +1288,7 @@
         stopIds: [...draftStopIds],
         segmentCoords,
         headwayMin,
+        isLoop,
         autoDispatch: false,
         dispatchTimer: 0,
         revenue: 0
@@ -1307,7 +1316,9 @@
       const ownerLabel = data.ownerCompany || getOwnerLabel(data.ownerId);
       polyline.bindTooltip(`${escapeHtml(ownerLabel)} · ${escapeHtml(data.name)}`, { sticky: true });
       const startAbsMin = (gameDay - 1) * 1440 + gameMinute;
-      return { ...data, headwayTimer: data.headwayTimer || 0, nextDispatchMin: data.nextDispatchMin ?? startAbsMin, segments, deadheadPath, polyline, buses: [] };
+      const detectedLoop = Array.isArray(data.stopIds) && data.stopIds.length >= 3 && Number(data.stopIds[0]) === Number(data.stopIds[data.stopIds.length - 1]);
+      const isLoop = data.isLoop === true || detectedLoop;
+      return { ...data, isLoop, headwayTimer: data.headwayTimer || 0, nextDispatchMin: data.nextDispatchMin ?? startAbsMin, segments, deadheadPath, polyline, buses: [] };
     }
 
     function setHeadway(routeId, val, commit = false) {
@@ -1339,6 +1350,24 @@
       route.dispatchTimer = 0;
       renderRouteList(); saveToStorage(false);
       showToast(route.autoDispatch ? `${route.name}번 자동 배차 ON` : `${route.name}번 자동 배차 OFF`);
+    }
+
+    function isLoopRoute(route) {
+      if (!route) return false;
+      if (route.isLoop) return true;
+      return Array.isArray(route.stopIds) && route.stopIds.length >= 3 && Number(route.stopIds[0]) === Number(route.stopIds[route.stopIds.length - 1]);
+    }
+
+    function toggleRouteLoop(routeId) {
+      const route = routes.find(r => r.id === routeId);
+      if (!route) return;
+      if (!isMyRoute(route)) return showToast('다른 운수사의 노선은 변경할 수 없습니다.');
+      route.isLoop = !route.isLoop;
+      if (route.isLoop) {
+        route.buses.forEach(b => { if (b.state === 'service') b.dir = 1; });
+      }
+      renderRouteList(); saveToStorage(false);
+      showToast(route.isLoop ? `${route.name}번 순환형 ON (반대 방향 미운행)` : `${route.name}번 왕복형으로 전환`);
     }
 
 
@@ -1562,8 +1591,19 @@
               const el = document.getElementById(`stop-wait-${s.id}`); if (el) el.textContent = s.waiting;
               bus.marker.setLatLng([s.lat, s.lng]);
             }
-            if (bus.idx >= route.stopIds.length - 1) bus.dir = -1;
-            else if (bus.idx <= 0) bus.dir = 1;
+            if (isLoopRoute(route)) {
+              if (bus.idx >= route.stopIds.length - 1) {
+                bus.idx = 0;
+                bus.dir = 1;
+                const s0 = stops.find(x => x.id === route.stopIds[0]);
+                if (s0) bus.marker.setLatLng([s0.lat, s0.lng]);
+              } else {
+                bus.dir = 1;
+              }
+            } else {
+              if (bus.idx >= route.stopIds.length - 1) bus.dir = -1;
+              else if (bus.idx <= 0) bus.dir = 1;
+            }
             updateUI();
           } else {
             bus.marker.setLatLng(getPointAtDistance(seg, bus.dir === 1 ? bus.distMoved : seg.totalDist - bus.distMoved));
@@ -1664,8 +1704,13 @@
           bus.distMoved = 0;
           if (bus.state === 'service') {
             bus.idx = Math.min(bus.idx, route.stopIds.length - 1);
-            if (bus.idx >= route.stopIds.length - 1) bus.dir = -1;
-            else if (bus.idx <= 0) bus.dir = 1;
+            if (isLoopRoute(route)) {
+              if (bus.idx >= route.stopIds.length - 1) bus.idx = 0;
+              bus.dir = 1;
+            } else {
+              if (bus.idx >= route.stopIds.length - 1) bus.dir = -1;
+              else if (bus.idx <= 0) bus.dir = 1;
+            }
             const s = stops.find(x => x.id === route.stopIds[bus.idx]);
             if (s) bus.marker.setLatLng([s.lat, s.lng]);
           }
@@ -1699,7 +1744,7 @@
             </div>
             <button class="btn-danger ${mine ? '' : 'btn-disabled-owner'}" onclick="deleteRoute(${r.id})">폐선</button>
           </div>
-          <div class="route-info">요금: ${spec.fare.toLocaleString()}원 · 출고: 🏢 ${escapeHtml(r.depotName)}<br/>정류장 ${r.stopIds.length}개 · ${km}km · ${r.buses.length}대<br/>수익: <strong id="rev-${r.id}" style="color:#4ade80;">${Math.floor(r.revenue/10000).toLocaleString()}만 원</strong></div>
+          <div class="route-info">요금: ${spec.fare.toLocaleString()}원 · ${isLoopRoute(r) ? '🔄 순환형(편도)' : '↔ 왕복형'} · 출고: 🏢 ${escapeHtml(r.depotName)}<br/>정류장 ${r.stopIds.length}개 · ${km}km · ${r.buses.length}대<br/>수익: <strong id="rev-${r.id}" style="color:#4ade80;">${Math.floor(r.revenue/10000).toLocaleString()}만 원</strong></div>
           <div class="dispatch-row">
             <span>배차간격</span>
             <div class="dispatch-input-wrap">
@@ -1729,7 +1774,10 @@
             <button class="btn-add-bus" onclick="addBusToRoute(${r.id})">+ 선택 차종 증차</button>
             <button class="btn-auto-dispatch ${r.autoDispatch ? 'on' : ''}" onclick="toggleAutoDispatch(${r.id})">${r.autoDispatch ? '자동배차 ON' : '자동배차 OFF'}</button>
           </div>
-          <button class="btn-redispatch" onclick="redispatchAllBuses(${r.id})">🔄 ${r.buses.length}대 전체 재배차</button>
+          <div class="route-actions" style="margin-top:6px;">
+            <button class="btn-redispatch" style="margin-top:0;" onclick="redispatchAllBuses(${r.id})">🔄 전체 재배차</button>
+            <button class="btn-auto-dispatch ${isLoopRoute(r) ? 'on' : ''}" onclick="toggleRouteLoop(${r.id})">${isLoopRoute(r) ? '🔄 순환형 ON' : '↔ 왕복형'}</button>
+          </div>
           <div style="margin-top:6px;">
             <button class="btn-edit-toggle ${openRouteEditors.has(r.id) ? 'active' : ''}" style="width:100%;" onclick="toggleRouteEditor(${r.id})">📍 경유지 추가 / 순서 보기</button>
           </div>
