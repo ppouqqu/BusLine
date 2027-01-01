@@ -166,6 +166,9 @@
     .stop-popup-edit button { padding: 5px 10px; font-size: 11px; background: #1d4ed8; color: #fff; white-space: nowrap; }
     .stop-popup-routes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
     .stop-popup-empty { font-size: 11px; color: #9ca3af; }
+    .stop-popup-footer { margin-top: 10px; padding-top: 8px; border-top: 1px solid #e5e7eb; display: flex; justify-content: flex-end; }
+    .btn-popup-delete { background: #ffffff; color: #b91c1c; border: 1px solid #fca5a5; padding: 4px 10px; font-size: 11px; font-weight: 700; border-radius: 4px; cursor: pointer; }
+    .btn-popup-delete:hover { background: #fef2f2; }
 
     /* 모바일 바텀 시트 레이아웃 */
     @media (max-width: 768px) {
@@ -1401,9 +1404,33 @@
           </div>
           <div class="stop-popup-label">${sharedLabel} (${passingRoutes.length})</div>
           <div class="stop-popup-routes">${routesHtml}</div>
+          <div class="stop-popup-footer">
+            <button class="btn-popup-delete" onclick="deleteStop(${stop.id})">정류장 제거</button>
+          </div>
         </div>
       `;
       L.popup({ offset: [0, -8] }).setLatLng([stop.lat, stop.lng]).setContent(html).openOn(map);
+    }
+
+    function deleteStop(stopId) {
+      const idx = stops.findIndex(s => s.id === stopId);
+      if (idx === -1) return;
+      const stop = stops[idx];
+      const passingRoutes = routes.filter(r => r.stopIds.includes(stopId));
+      if (passingRoutes.length > 0) {
+        const names = passingRoutes.map(r => r.name).join(', ');
+        return showToast(`경유 중인 노선(${names})이 있어 제거할 수 없습니다.`);
+      }
+      if (draftStopIds.includes(stopId)) {
+        cancelDraftFromStop(stopId);
+      }
+      map.removeLayer(stop.marker);
+      stops.splice(idx, 1);
+      map.closePopup();
+      renderRouteList();
+      updateUI();
+      saveToStorage(false);
+      showToast(`'${stop.name}' 정류장을 제거했습니다.`);
     }
 
     function saveStopName(stopId) {
@@ -1510,9 +1537,38 @@
           </div>
           <div class="stop-popup-label">소속 노선 (${linkedRoutes.length})</div>
           <div class="stop-popup-routes">${routesHtml}</div>
+          <div class="stop-popup-footer">
+            <button class="btn-popup-delete" onclick="deleteDepot(${depot.id})">차고지 제거</button>
+          </div>
         </div>
       `;
       L.popup({ offset: [0, -8] }).setLatLng([depot.lat, depot.lng]).setContent(html).openOn(map);
+    }
+
+    function deleteDepot(depotId) {
+      const idx = depots.findIndex(d => d.id === depotId);
+      if (idx === -1) return;
+      const depot = depots[idx];
+      let detached = 0;
+      routes.forEach(r => {
+        if (r.depotId === depotId) {
+          r.depotId = null;
+          r.depotName = '즉시 출고';
+          r.deadheadCoords = null;
+          r.deadheadPath = null;
+          detached++;
+        }
+      });
+      map.removeLayer(depot.marker);
+      depots.splice(idx, 1);
+      map.closePopup();
+      refreshDepotSelect();
+      renderRouteList();
+      updateUI();
+      saveToStorage(false);
+      showToast(detached > 0
+        ? `'${depot.name}' 차고지를 제거했습니다. (소속 노선 ${detached}개 → 즉시 출고 전환)`
+        : `'${depot.name}' 차고지를 제거했습니다.`);
     }
 
     function saveDepotName(depotId) {
