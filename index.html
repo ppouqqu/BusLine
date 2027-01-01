@@ -276,6 +276,19 @@
     .draft-confirm-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
     .btn-revisit { background: #d97706; color: #ffffff; font-weight: 700; padding: 6px; font-size: 11px; }
     .btn-cancel-from { background: #ffffff; color: #1f2937; border: 1px solid #d1d5db; padding: 6px; font-size: 11px; }
+    .alt-route-box {
+      background: #eff6ff; border: 1px solid #3b82f6; border-radius: 4px;
+      padding: 8px 10px; margin-bottom: 8px; font-size: 11.5px; color: #1e3a8a;
+    }
+    .alt-route-list { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
+    .alt-route-btn {
+      background: #ffffff; color: #111827; border: 1px solid #cbd5e1;
+      padding: 6px 8px; font-size: 11px; font-weight: 700; border-radius: 4px;
+      display: flex; justify-content: space-between; align-items: center; gap: 6px; cursor: pointer;
+    }
+    .alt-route-btn:hover { background: #f8fafc; }
+    .alt-route-btn.active { border-color: #1d4ed8; background: #dbeafe; color: #1e3a8a; }
+    .alt-color-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
 
     .route-edit-panel {
       margin-top: 8px; border-top: 1px dashed #d1d5db;
@@ -787,6 +800,7 @@
         </div>
         <div style="font-size:11px; color:#94a3b8; margin-bottom:6px;">선택: <span id="draft-stops-text" style="color:#f8fafc;">없음</span></div>
         <div id="draft-revisit-confirm" style="display:none;"></div>
+        <div id="alt-route-picker" style="display:none;"></div>
         <button class="btn-primary" id="btn-create-route" onclick="createRoute()">노선 개통 및 1대 투입</button>
         <button class="mode-btn" style="width:100%; margin-top:6px;" onclick="clearDraft()">선택 초기화</button>
       </div>
@@ -1322,15 +1336,48 @@
     const canAfford = cost => unlimitedMoney || money >= cost;
     const spendMoney = cost => { if (!unlimitedMoney) money -= cost; };
 
+    function isDetourTooWild(a, b, coords) {
+      if (!Array.isArray(coords) || coords.length < 2) return true;
+      const directDist = map.distance([a.lat, a.lng], [b.lat, b.lng]);
+      if (directDist < 50) return false;
+      let routeDist = 0;
+      for (let i = 1; i < coords.length; i++) {
+        routeDist += map.distance(coords[i - 1], coords[i]);
+      }
+      // 직선거리 대비 과도한 우회(예: IC/고속도로·강변북로 등으로 크게 튀는 경우) 감지
+      const ratioLimit = directDist < 1200 ? 3.2 : 2.3;
+      const excessLimit = Math.max(2200, directDist * 1.4);
+      return routeDist > directDist * ratioLimit && (routeDist - directDist) > excessLimit;
+    }
+
     async function fetchRoadSegment(a, b) {
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
       try {
         const opts = controller ? { signal: controller.signal } : {};
-        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`, opts);
+        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson&continue_straight=true`, opts);
         if (r.ok) {
           const d = await r.json();
-          if (d.routes?.[0]) return d.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+          if (d.routes?.[0]) {
+            const coords = d.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+            if (isDetourTooWild(a, b, coords)) {
+              // 중간 경유점(midpoint) 분할 재탐색으로 고속도로·IC·강변북로 점프 완화
+              const mid = { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 };
+              const r1 = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${mid.lng},${mid.lat}?overview=full&geometries=geojson&continue_straight=true`, opts);
+              const r2 = await fetch(`https://router.project-osrm.org/route/v1/driving/${mid.lng},${mid.lat};${b.lng},${b.lat}?overview=full&geometries=geojson&continue_straight=true`, opts);
+              if (r1.ok && r2.ok) {
+                const d1 = await r1.json(), d2 = await r2.json();
+                if (d1.routes?.[0] && d2.routes?.[0]) {
+                  const c1 = d1.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+                  const c2 = d2.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+                  const merged = c1.concat(c2.slice(1));
+                  if (!isDetourTooWild(a, b, merged)) return merged;
+                }
+              }
+              return [[a.lat, a.lng], [b.lat, b.lng]];
+            }
+            return coords;
+          }
         }
       } catch (_) {
         // 타임아웃 또는 네트워크 오류 시 직선 경로로 자동 폴백
@@ -1338,6 +1385,108 @@
         if (timer) clearTimeout(timer);
       }
       return [[a.lat, a.lng], [b.lat, b.lng]];
+    }
+
+    const ALT_COLORS = ['#1d4ed8', '#16a34a', '#d97706', '#6b7280'];
+    let altPreviewLayers = [];
+    let currentAltOptions = null;
+
+    function calcCoordsDistance(coords) {
+      let total = 0;
+      for (let i = 1; i < coords.length; i++) total += map.distance(coords[i - 1], coords[i]);
+      return total;
+    }
+
+    function clearAltPreview() {
+      altPreviewLayers.forEach(l => map.removeLayer(l));
+      altPreviewLayers = [];
+      currentAltOptions = null;
+      const box = document.getElementById('alt-route-picker');
+      if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+    }
+
+    async function fetchRoadAlternatives(a, b) {
+      const candidates = [];
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 4500) : null;
+      try {
+        const opts = controller ? { signal: controller.signal } : {};
+        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson&alternatives=true&continue_straight=true`, opts);
+        if (r.ok) {
+          const d = await r.json();
+          (d.routes || []).slice(0, 3).forEach((rt, idx) => {
+            const coords = rt.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+            const dist = typeof rt.distance === 'number' ? rt.distance : calcCoordsDistance(coords);
+            candidates.push({
+              label: `추천 ${idx + 1}`,
+              coords,
+              dist,
+              wild: isDetourTooWild(a, b, coords)
+            });
+          });
+        }
+      } catch (_) {}
+      finally {
+        if (timer) clearTimeout(timer);
+      }
+
+      if (!candidates.length || candidates.some(c => c.wild)) {
+        const straight = [[a.lat, a.lng], [b.lat, b.lng]];
+        candidates.push({
+          label: '직선 연결',
+          coords: straight,
+          dist: map.distance([a.lat, a.lng], [b.lat, b.lng]),
+          wild: false
+        });
+      }
+      return candidates;
+    }
+
+    function renderAltRoutePicker(segIndex, options, selectedIdx = 0) {
+      altPreviewLayers.forEach(l => map.removeLayer(l));
+      altPreviewLayers = [];
+      currentAltOptions = { segIndex, options, selectedIdx };
+
+      options.forEach((opt, i) => {
+        const isSel = i === selectedIdx;
+        const line = L.polyline(opt.coords, {
+          color: ALT_COLORS[i % ALT_COLORS.length],
+          weight: isSel ? 6 : 4,
+          opacity: isSel ? 0.95 : 0.45,
+          dashArray: opt.label === '직선 연결' ? '6, 6' : (isSel ? null : '5, 5')
+        }).addTo(map);
+        line.on('click', () => selectAltRoute(i));
+        altPreviewLayers.push(line);
+      });
+
+      const box = document.getElementById('alt-route-picker');
+      if (!box) return;
+      box.style.display = 'block';
+      box.innerHTML = `
+        <div class="alt-route-box">
+          <div><strong>방금 이은 구간 추천 경로 선택</strong> (${options.length}개)</div>
+          <div class="alt-route-list">
+            ${options.map((opt, i) => `
+              <button type="button" class="alt-route-btn ${i === selectedIdx ? 'active' : ''}" onclick="selectAltRoute(${i})">
+                <span style="display:flex; align-items:center; gap:6px;">
+                  <span class="alt-color-dot" style="background:${ALT_COLORS[i % ALT_COLORS.length]};"></span>
+                  <span>${opt.label}${opt.wild ? ' (우회 큼)' : ''}</span>
+                </span>
+                <span>${(opt.dist / 1000).toFixed(2)}km</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function selectAltRoute(optIdx) {
+      if (!currentAltOptions) return;
+      const { segIndex, options } = currentAltOptions;
+      if (!options[optIdx]) return;
+      draftSegments[segIndex] = options[optIdx].coords.slice();
+      redrawDraft();
+      renderAltRoutePicker(segIndex, options, optIdx);
     }
 
     function buildPathMetrics(coords) {
@@ -1738,9 +1887,15 @@
         isRouting = true;
         if (btn) { btn.disabled = true; btn.textContent = '도로 경로 탐색 중...'; }
         try {
-          const seg = await fetchRoadSegment(prevStop, nextStop);
-          if (Array.isArray(seg) && seg.length >= 2) {
-            draftSegments[segIndex] = seg;
+          clearAltPreview();
+          const alts = await fetchRoadAlternatives(prevStop, nextStop);
+          const defaultIdx = alts.findIndex(c => !c.wild);
+          const pickIdx = defaultIdx !== -1 ? defaultIdx : 0;
+          if (alts[pickIdx]?.coords?.length >= 2) {
+            draftSegments[segIndex] = alts[pickIdx].coords.slice();
+          }
+          if (alts.length >= 2) {
+            renderAltRoutePicker(segIndex, alts, pickIdx);
           }
         } finally {
           isRouting = false;
@@ -1790,6 +1945,7 @@
 
     function clearDraft() {
       hideRevisitConfirm();
+      clearAltPreview();
       draftStopIds.forEach(id => document.getElementById(`stop-el-${id}`)?.classList.remove('selected'));
       draftStopIds = []; draftSegments = [];
       if (draftLine) { map.removeLayer(draftLine); draftLine = null; }
