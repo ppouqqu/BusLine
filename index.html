@@ -2604,6 +2604,42 @@
       }
       requestAnimationFrame(tick);
     })();
+
+    // PC 방향키 지도 패닝 (입력창/셀렉트 포커스 시 제외)
+    (function initKeyboardPan() {
+      const pressed = new Set();
+      let panRaf = null;
+      const isTypingTarget = (el) => {
+        if (!el) return false;
+        const tag = el.tagName;
+        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+      };
+      const stepPan = () => {
+        if (!pressed.size) { panRaf = null; return; }
+        const lobbyOpen = !document.getElementById('lobby-overlay')?.classList.contains('hidden');
+        if (!lobbyOpen) {
+          const baseSpeed = (pressed.has('ShiftLeft') || pressed.has('ShiftRight')) ? 24 : 11;
+          let dx = 0, dy = 0;
+          if (pressed.has('ArrowLeft')) dx -= baseSpeed;
+          if (pressed.has('ArrowRight')) dx += baseSpeed;
+          if (pressed.has('ArrowUp')) dy -= baseSpeed;
+          if (pressed.has('ArrowDown')) dy += baseSpeed;
+          if (dx !== 0 || dy !== 0) map.panBy([dx, dy], { animate: false });
+        }
+        panRaf = requestAnimationFrame(stepPan);
+      };
+      window.addEventListener('keydown', (e) => {
+        if (!e.key.startsWith('Arrow')) return;
+        if (isTypingTarget(document.activeElement)) return;
+        e.preventDefault();
+        pressed.add(e.code || e.key);
+        if (!panRaf) panRaf = requestAnimationFrame(stepPan);
+      });
+      window.addEventListener('keyup', (e) => {
+        pressed.delete(e.code || e.key);
+      });
+      window.addEventListener('blur', () => pressed.clear());
+    })();
   </script>
 </body>
 </html>
